@@ -1,0 +1,19 @@
+WASI test suite (wasm32-wasip1, 72 tests, 3 skipped by the upstream WAMR expectations) on QNX 8.0 targets in QEMU.
+WAMR main e14f7458 (2026-12-09), iwasm built with qcc 12.2.0, -DWAMR_BUILD_LIB_WASI_THREADS=1; AOT files from wamrc built from the same commit.
+
+A = PR #5200 applied to main, plus the three typedefs main now needs (os_poll_file_handle, os_nfds_t, os_timespec)
+B = A + patches/upstream/0001-qnx-trailing-slash-errno.patch
+C = this project's own port of the QNX platform, rebased on main
+
+A  72 tests, 64 passed, 5 failed, 3 skipped (upstream expectation)  [x86_64, interp]  failed: rust/fd_filestat_set rust/path_filestat rust/path_link rust/path_symlink_trailing_slashes rust/symlink_filestat 
+A  72 tests, 64 passed, 5 failed, 3 skipped (upstream expectation)  [x86_64, aot]  failed: rust/fd_filestat_set rust/path_filestat rust/path_link rust/path_symlink_trailing_slashes rust/symlink_filestat 
+A  72 tests, 64 passed, 5 failed, 3 skipped (upstream expectation)  [aarch64le, interp]  failed: rust/fd_filestat_set rust/path_filestat rust/path_link rust/path_symlink_trailing_slashes rust/symlink_filestat 
+A  72 tests, 64 passed, 5 failed, 3 skipped (upstream expectation)  [aarch64le, aot]  failed: rust/fd_filestat_set rust/path_filestat rust/path_link rust/path_symlink_trailing_slashes rust/symlink_filestat 
+B  72 tests, 66 passed, 3 failed, 3 skipped (upstream expectation)  [x86_64, interp]  failed: rust/fd_filestat_set rust/path_filestat rust/symlink_filestat 
+B  72 tests, 66 passed, 3 failed, 3 skipped (upstream expectation)  [x86_64, aot]  failed: rust/fd_filestat_set rust/path_filestat rust/symlink_filestat 
+B  72 tests, 66 passed, 3 failed, 3 skipped (upstream expectation)  [aarch64le, interp]  failed: rust/fd_filestat_set rust/path_filestat rust/symlink_filestat 
+B  72 tests, 66 passed, 3 failed, 3 skipped (upstream expectation)  [aarch64le, aot]  failed: rust/fd_filestat_set rust/path_filestat rust/symlink_filestat 
+C  72 tests, 66 passed, 3 failed, 3 skipped (upstream expectation)  [x86_64, interp]  failed: rust/fd_filestat_set rust/path_filestat rust/symlink_filestat 
+C  72 tests, 66 passed, 3 failed, 3 skipped (upstream expectation)  [x86_64, aot]  failed: rust/fd_filestat_set rust/path_filestat rust/symlink_filestat 
+C  72 tests, 66 passed, 3 failed, 3 skipped (upstream expectation)  [aarch64le, interp]  failed: rust/fd_filestat_set rust/path_filestat rust/symlink_filestat 
+C  72 tests, 66 passed, 3 failed, 3 skipped (upstream expectation)  [aarch64le, aot]  failed: rust/fd_filestat_set rust/path_filestat rust/symlink_filestat 
