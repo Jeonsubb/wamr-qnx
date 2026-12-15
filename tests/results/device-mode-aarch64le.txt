@@ -1,0 +1,14 @@
+# QNX 8.0.0 QEMU_virt: wasmrm -m and -u
+# ./wasmrm /dev/wasm/l3_a stats.wasm &
+# ./wasmrm -m 0640 -u 100:200 /dev/wasm/l3_b stats.wasm &
+# ls -l /dev/wasm/l3_a /dev/wasm/l3_b
+crw-rw-rw-  1 root root 0,   1 2026-12-15 18:03 /dev/wasm/l3_a
+crw-r-----  1 100  200  0,   1 2026-12-15 18:03 /dev/wasm/l3_b
+# echo "1 2 3" > /dev/wasm/l3_b; cat /dev/wasm/l3_b
+count=3 min=1.00 max=3.00 mean=2.000
+# ./wasmrm -m 999 /dev/wasm/l3_c stats.wasm
+usage: wasmrm [-v] [-t MS] [-p PRIO] [-m MODE] [-u UID:GID] [--dir=DIR]... /dev/wasm/NAME MODULE
+# sh test_wasmrm.sh | tail -1
+# pass 52, fail 0
+# sh test_gps.sh | tail -1
+# pass 22, fail 0
