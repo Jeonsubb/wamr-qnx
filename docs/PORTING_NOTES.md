@@ -43,7 +43,7 @@ Symptom: undefined references at link time.
 
 QNX 8.0 libc has `readv`/`writev` and `pread`/`pwrite`, not the combined
 calls. WAMR already carries a fallback that loops over the iovec with
-`pread`/`pwrite` (it is used on macOS). The fix is one line: do not define
+`pread`/`pwrite`. The fix is one line: do not define
 `CONFIG_HAS_PREADV`/`CONFIG_HAS_PWRITEV` on QNX.
 
 ## 2. `struct dirent` has no `d_type`
@@ -106,8 +106,8 @@ AOT module load failed: relocation truncated to fit R_X86_64_32S failed.
 ```
 
 On x86_64, wamrc emits code that addresses its data with 32 bit absolute
-relocations, and the loader asks for memory below 2 GB. Linux has `MAP_32BIT`
-for that. QNX does not define it, and without a hint anonymous mappings on the
+relocations, and the loader asks for memory below 2 GB with `MAP_32BIT`. QNX
+does not define that flag, and without a hint anonymous mappings on the
 test image are placed far above 4 GB (`tests/probes/mmapprobe.c` prints
 addresses like `0x16eb5a7000`).
 
@@ -128,8 +128,9 @@ WASM module instantiate failed: allocate linear memory failed
 but only when hardware bound checks are enabled. These modules declare a
 memory with zero pages. The runtime reserves the address range and then
 commits the initial size with `mprotect(addr, 0, PROT_READ | PROT_WRITE)`. On
-QNX that call returns -1 with `ENOMEM` (also in `mmapprobe.c`). The patch
-returns success for a zero length in `os_mprotect`.
+QNX that call returns -1 with `ENOMEM` (also in `mmapprobe.c`), while the
+runtime expects it to be a no-op. The patch returns success for a zero length
+in `os_mprotect`.
 
 This one is easy to miss because C and Rust programs always have at least one
 page of memory.
@@ -144,7 +145,7 @@ answers can be defended, but WASI programs are written against the other one.
 The patch checks, only on that error path, whether the name without the slash
 exists and reports `ENOENT` if it does not.
 
-## 7. Signal based traps work as on Linux
+## 7. Signal based traps work
 
 WAMR normally catches out-of-bounds memory access without checking every
 load and store: it reserves 8 GB of inaccessible address space per linear

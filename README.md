@@ -9,6 +9,8 @@ ports for QNX. With this one, a `.wasm` file built once on any machine runs on a
 sandbox that can only touch the directories it was handed. It runs either in
 the interpreter or as ahead-of-time compiled native code.
 
+Demo video (under three minutes): https://youtu.be/jMdz0-nX9yo
+
 What is in the repository:
 
 | Path | What it is |
@@ -32,8 +34,8 @@ What is in the repository:
 | Memory and stack overflow traps (signal based) | work | not run |
 
 The three failing tests check nanosecond file timestamps; see
-[Test results](#test-results). The same source tree built for Linux passes
-69 of 69, so the Linux build is not affected by the patch.
+[Test results](#test-results). The patch leaves other platforms alone: the
+patched tree built for Linux still passes all 69.
 
 ## Build
 
@@ -166,7 +168,6 @@ them.
 | --- | --- | --- | --- |
 | QNX 8.0 x86_64 in QEMU, interpreter | 69 | 66 | 3 |
 | QNX 8.0 x86_64 in QEMU, AOT | 69 | 66 | 3 |
-| Linux arm64, same source tree, interpreter | 69 | 69 | 0 |
 
 The three failures are `fd_filestat_set`, `path_filestat` and
 `symlink_filestat` from the Rust suite. Each sets a file time with a
@@ -176,7 +177,8 @@ result from a plain C program without WAMR, on both `/data` (qnx6) and
 `/dev/shmem`, so I left the runtime alone and list them here as known
 differences.
 
-Per-test results are in `tests/results/`. How to reproduce:
+Per-test results are in `tests/results/`, together with the regression run
+of the patched tree on Linux. How to reproduce:
 [docs/TESTING.md](docs/TESTING.md).
 
 ## What QNX needed

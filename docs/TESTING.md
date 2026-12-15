@@ -64,7 +64,7 @@ WAMRC=/path/to/wamrc sh scripts/aot-compile-tests.sh wasi-testsuite/tests aot-te
 then the same runner command with `--aot-root aot-tests` added. The runner
 copies the `.aot` files next to the `.wasm` files and runs those instead.
 
-## 5. Linux baseline
+## 5. Regression run on Linux
 
 Build WAMR for Linux from the same patched tree
 (`build/wasm-micro-runtime/product-mini/platforms/linux`) and run with
