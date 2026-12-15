@@ -13,8 +13,8 @@ what is left.
   `tests/results/upstream-main-check.txt`.
 - Every change to shared files is inside `#if defined(__QNX__)` or behind a
   feature test (`defined(MAP_32BIT)`), so other platforms compile the same
-  code as before. The patched tree built for Linux passes the same WASI
-  suite, 69 of 69 (`tests/results/linux-arm64-baseline.json`).
+  code as before. The patched tree was also built and run for Linux as a
+  regression check (`tests/results/linux-arm64-baseline.json`).
 - New files carry the Apache-2.0 WITH LLVM-exception SPDX header WAMR uses.
 
 ## Proposed pull requests

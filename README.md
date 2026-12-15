@@ -6,7 +6,9 @@ manager whose device logic is a WebAssembly module.
 
 - **Port:** `iwasm` runs WASI modules on QNX 8.0 x86_64 and aarch64le
   targets, with the interpreter and as ahead-of-time compiled native code.
-  66 of the 69 official WASI tests pass on each. WASI threads work.
+  Of the 72 tests in the official WASI test suite, 3 are skipped by the
+  upstream expectations for WAMR and 66 of the other 69 pass on each target.
+  WASI threads work.
 - **wasmrm:** a guest that crashes or never returns is contained and
   restarted, the device path stays up, and the guest can be replaced while
   clients have the device open. 52 checks run on the target.
@@ -23,7 +25,13 @@ rebuilding the native image. Before starting I looked through the ports in
 [qnx-ports/build-files](https://github.com/qnx-ports/build-files) (December
 2026) and did not find a WebAssembly runtime.
 
-Demo video (under three minutes): https://youtu.be/jMdz0-nX9yo
+Why a real-time OS. The time limit rests on QNX scheduling. A timer pulse
+wakes a watchdog thread that keeps a fixed `SCHED_FIFO` priority above the
+clients, so a spinning guest is stopped at its deadline even on one CPU with
+the client running above the server's own priority (the "priority" case in
+`tests/test_wasmrm.sh`).
+
+Demo video (under three minutes): https://youtu.be/DqOKZaVoMO0
 
 ## What it looks like
 
@@ -110,7 +118,7 @@ by step: [docs/CODELAB.md](docs/CODELAB.md).
 
 ## Status
 
-Every row below the second was run on the target named in the second row.
+Rows 3 to 7 were run on the target named in row 2.
 
 | | x86_64 | aarch64le |
 | --- | --- | --- |
@@ -219,8 +227,8 @@ WAMR release page, or built from the WAMR tree). It runs on the build host
 and cross compiles, so name the target CPU:
 
 ```sh
-wamrc --target=x86_64 --cpu=x86-64-v2 -o hello.aot hello.wasm    # x86_64
-wamrc --target=aarch64v8 -o hello.aot hello.wasm                 # aarch64le
+wamrc --target=x86_64 --cpu=x86-64-v2 -o hello.aot prebuilt/hello.wasm    # x86_64
+wamrc --target=aarch64v8 -o hello.aot prebuilt/hello.wasm                 # aarch64le
 ```
 
 `iwasm hello.aot` then runs native code on the target. Faults in that native
@@ -271,7 +279,7 @@ runs 29 checks instead of 52.
 
 The runner in `tests/` copies the official
 [wasi-testsuite](https://github.com/WebAssembly/wasi-testsuite) (wasm32-wasip1,
-C, Rust and AssemblyScript suites) to the target and runs every module there.
+C, Rust and AssemblyScript suites) to the target and runs the tests there.
 The suite has 72 tests; three are not run because the upstream expectations
 file for WAMR skips them, which leaves 69.
 
@@ -291,9 +299,9 @@ result from a plain C program without WAMR, on both `/data` (qnx6) and
 differences.
 
 Per-test results and the output of the `wasmrm` test script for both
-architectures are in `tests/results/`. That directory also has a run of the
-patched tree built for Linux, which passes all 69: the patch does not change
-other platforms. How to reproduce: [docs/TESTING.md](docs/TESTING.md).
+architectures are in `tests/results/`. That directory also has a regression
+run of the patched tree built for Linux, which is the check that the patch
+leaves other platforms unchanged. How to reproduce: [docs/TESTING.md](docs/TESTING.md).
 
 ## What QNX needed
 

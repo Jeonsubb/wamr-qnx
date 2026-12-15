@@ -5,7 +5,7 @@ to 5) and a script for `wasmrm` (section 6).
 
 The runner needs Python 3 and ssh access to the target. It has two modes:
 `local` runs `iwasm` on the machine you are on (used for the Linux baseline),
-`ssh` copies the suites to the target and runs every test there.
+`ssh` copies the suites to the target and runs the tests there.
 
 ## 1. Get the tests
 
@@ -145,8 +145,9 @@ failed.
 ## Probes
 
 `tests/probes/` holds the native programs referred to in the porting notes.
-Build them with `qcc -Vgcc_ntox86_64 -o probe probe.c` and run them on the
-target:
+Build one with, for example,
+`qcc -Vgcc_ntox86_64 -o tsprobe tests/probes/tsprobe.c` (`-Vgcc_ntoaarch64le`
+for aarch64le), copy it to the target and run it there:
 
 | Probe | Shows |
 | --- | --- |

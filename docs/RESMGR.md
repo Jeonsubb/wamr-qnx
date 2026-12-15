@@ -54,7 +54,7 @@ for drivers that touch hardware.
 | What the code can reach | Whatever the process may, as limited by its abilities and security policy | Its own memory and what the host passes in |
 | Updating the logic | Replace the binary and restart the process | Replace the file and send `SIGHUP` |
 | Hardware access, interrupts, `devctl`, `mmap` | Yes | No |
-| Speed | Native | Interpreted, or native code with bounds checks when compiled ahead of time |
+| How the code runs | Native code | Interpreter, or native code produced by wamrc; a bad memory access is a trap in both |
 
 ## Usage
 
@@ -244,8 +244,9 @@ The AOT row is a property of WAMR 2.4.6: wamrc only emits the flag checks
 when the module's memory is shared (`check_suspend_flags()` in
 `core/iwasm/compilation/aot_emit_control.c`). Building the guest for
 `wasm32-wasip1-threads` with `-pthread` gives it a shared memory; the guest
-does not have to start a thread. `scripts/build-wasm.sh` builds the examples
-that way, and the test script runs its trap and deadline cases against both
+does not have to start a thread. `scripts/build-wasm.sh` builds the C guests
+that way (the Rust guest has no shared memory and is shipped as bytecode
+only), and the test script runs its trap and deadline cases against both
 `stats.wasm` and `stats.aot`.
 
 When the guest is still running one more deadline after the stop request,

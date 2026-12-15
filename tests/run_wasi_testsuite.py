@@ -5,7 +5,7 @@
 
 Two modes:
   --mode local   run iwasm on this machine (used for the Linux baseline)
-  --mode ssh     copy the suites to a QNX target and run every test there
+  --mode ssh     copy the suites to a QNX target and run the tests there
 
 A test passes when the exit code matches (default 0) and, if the test's JSON
 gives an expected stdout, stdout matches exactly. This is the same rule the
@@ -139,7 +139,8 @@ def run_ssh(tests, iwasm, ssh, scp, scp_target, remote):
     sys.stderr.write(r.stderr.decode(errors="replace")[-2000:])
     out = tempfile.mkdtemp(prefix="wasi-res-")
     tar = subprocess.Popen(ssh + ["tar -C %s/res -cf - ." % remote], stdout=subprocess.PIPE)
-    subprocess.run(["tar", "-C", out, "-xf", "-"], stdin=tar.stdout, check=True)
+    # -m: the target's clock is not the host's; keep tar quiet about it
+    subprocess.run(["tar", "-C", out, "-xmf", "-"], stdin=tar.stdout, check=True)
     tar.wait()
     for i, t in enumerate(tests):
         def rd(ext):

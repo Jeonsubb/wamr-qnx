@@ -7,11 +7,14 @@ Then you will write your own.
 Most of the time goes into the first build and the first boot.
 
 You need: a Linux host with QNX SDP 8.0 (the free non-commercial licence is
-enough), QEMU, git, CMake and an ssh client. Steps 1 to 5 and 9 need nothing
-else, because the example modules are in `prebuilt/`. Step 6 needs
-[wasi-sdk](https://github.com/WebAssembly/wasi-sdk/releases), step 7 `wamrc`
-2.4.6 from the [WAMR release page](https://github.com/bytecodealliance/wasm-micro-runtime/releases),
-step 8 a Rust toolchain. Apart from the image build in step 2, host commands
+enough), QEMU, git, CMake and an ssh client. Every step runs with nothing
+else, because the example modules are in `prebuilt/`. Extra tools are needed
+only to build your own:
+[wasi-sdk](https://github.com/WebAssembly/wasi-sdk/releases) for the guest in
+step 6, `wamrc` 2.4.6 from the
+[WAMR release page](https://github.com/bytecodealliance/wasm-micro-runtime/releases)
+to repeat the compile in step 7, a Rust toolchain to rebuild the guest in
+step 8. Apart from the image build in step 2, host commands
 are run from the top of the repository, which the text assumes is
 `~/wamr-qnx`.
 
@@ -204,6 +207,9 @@ $WASI_SDK_PATH/bin/clang --target=wasm32-wasip1-threads -pthread -O2 \
     -o hello_dev.wasm resmgr/guest/hello_dev.c
 scp -O -P 2222 hello_dev.wasm root@localhost:/data/demo/
 ```
+
+Without wasi-sdk, skip the build: the unmodified `hello_dev.wasm` from
+`prebuilt/` is already on the target.
 
 On the target:
 
