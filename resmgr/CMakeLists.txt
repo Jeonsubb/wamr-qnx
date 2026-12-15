@@ -44,3 +44,10 @@ add_library (vmlib STATIC ${WAMR_RUNTIME_LIB_SOURCE})
 add_executable (wasmrm wasmrm.c)
 target_compile_options (wasmrm PRIVATE -Wall -Wextra)
 target_link_libraries (wasmrm vmlib -lm -lsocket)
+
+# For the side by side demo: the same GPS parser as native code in an
+# ordinary resource manager, and the client monitor that watches both
+add_executable (nativerm native/nativerm.c)
+target_compile_options (nativerm PRIVATE -Wall -Wextra)
+add_executable (devmon ${CMAKE_CURRENT_LIST_DIR}/../tools/devmon.c)
+target_compile_options (devmon PRIVATE -Wall -Wextra)
