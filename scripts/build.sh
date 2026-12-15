@@ -56,6 +56,7 @@ cmake $GEN -S "$HERE/resmgr" -B "$OUT/obj-wasmrm" -DWAMR_ROOT_DIR="$WAMR_DIR" \
     -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DQNX_ARCH="$ARCH"
 cmake --build "$OUT/obj-wasmrm"
 
-cp -L "$OUT/obj-iwasm/iwasm" "$OUT/obj-wasmrm/wasmrm" "$OUT/"
+cp -L "$OUT/obj-iwasm/iwasm" "$OUT/obj-wasmrm/wasmrm" \
+    "$OUT/obj-wasmrm/nativerm" "$OUT/obj-wasmrm/devmon" "$OUT/"
 echo
 echo "built: $OUT/iwasm  $OUT/wasmrm"
