@@ -33,7 +33,12 @@ To run WebAssembly on QNX at all, the project first ports the
 [WebAssembly Micro Runtime](https://github.com/bytecodealliance/wasm-micro-runtime)
 (WAMR 2.4.6) to QNX OS 8.0. When I looked through the ports in
 [qnx-ports/build-files](https://github.com/qnx-ports/build-files) (December
-2026) I did not find a WebAssembly runtime.
+2026) I did not find a WebAssembly runtime. I am not the only one porting
+WAMR: a pull request by another contributor that adds a QNX platform is open
+upstream ([#5200](https://github.com/bytecodealliance/wasm-micro-runtime/pull/5200)).
+This port was written independently of it; what this project adds is the
+resource manager on top, runs on aarch64le as well as x86_64, and the WASI
+test suite results.
 
 - **Port:** `iwasm` runs WASI modules on QNX 8.0 x86_64 and aarch64le
   targets, with the interpreter and as ahead-of-time compiled native code.
@@ -42,8 +47,10 @@ To run WebAssembly on QNX at all, the project first ports the
   WASI threads work.
 - **wasmrm:** the timeout, fault, state and update rows above, checked on
   both targets by two scripts that run on the target (22 and 52 checks).
-- **Upstream:** not submitted yet. The patch applies unchanged to WAMR `main`
-  and builds there; the plan is in [docs/UPSTREAMING.md](docs/UPSTREAMING.md).
+- **Upstream:** I have not opened a pull request, because #5200 already
+  proposes the platform and a second one for the same files would only cost
+  the maintainers time. [docs/UPSTREAMING.md](docs/UPSTREAMING.md) lists what
+  this port does differently and how I plan to offer those parts.
 
 Why a real-time OS. The time limit rests on QNX scheduling. The thread that
 runs the guest inherits the priority of the client it serves. A timer pulse
@@ -62,7 +69,7 @@ saved state itself is what makes the guest fault, it is dropped after three
 faults in a row (which also drops a good state after three bad inputs in a
 row with no successful call in between).
 
-Demo video (under three minutes): https://youtu.be/sqJSnd4u47Q
+Demo video (under three minutes): https://youtu.be/drPSMZWI5AM
 
 ## What it looks like
 
@@ -149,6 +156,36 @@ last_fault rm_write: Exception: out of bounds memory access
 
 `sh test_gps.sh` runs this scenario as 22 checks on the target.
 
+### Side by side with native code
+
+The left column of the table at the top can be run too. `nativerm`
+(`resmgr/native/nativerm.c`) is an ordinary single-threaded resource manager
+with the same version 1 parser compiled into it as native code. `devmon`
+(`tools/devmon.c`) plays the client: it opens each device once, keeps
+reading on that descriptor, and draws one status row per device above the
+shell. It never reopens a device.
+
+```
+# ./nativerm /dev/native/gps &
+# cp gps_v1.wasm gps.wasm; ./wasmrm -t 200 /dev/wasm/gps gps.wasm &
+# ./devmon /dev/native/gps /dev/wasm/gps &
+```
+
+Send both devices the sentence with the letter in it (to the native one in
+the background, because that `echo` never returns):
+
+```
+ /dev/native/gps   NO REPLY   5.1 s   (this client opened the device once)
+ /dev/wasm/gps        UP      fix=1 lat=35.23320 lon=129.08110 sats=8 sentences=1
+```
+
+The native server is inside the parser's loop, and its client waits with
+it. After `slay -9 nativerm` and a restart the row reads
+`DEAD FD: Bad file descriptor`: the new server is up, but this client's
+descriptor belonged to the old one. The `wasmrm` row stays `UP` through the
+loop, the bad index and the update to version 2. This is the first scene of
+the video.
+
 A guest does not have to be C. `resmgr/guest-rust` is a `no_std` Rust guest,
 5 KB, with no imports at all:
 
@@ -189,7 +226,8 @@ both targets are QEMU machines.
 | --- | --- |
 | `port/` | QNX platform layer for WAMR and the `iwasm` build for QNX (new files) |
 | `patches/` | The changes QNX needed in WAMR's shared POSIX code (one patch, about 150 added lines) |
-| `resmgr/` | `wasmrm`, the resource manager host, and example guests in C and Rust |
+| `resmgr/` | `wasmrm`, the resource manager host, and example guests in C and Rust; `resmgr/native/nativerm.c` is the native comparison case |
+| `tools/` | `devmon`, the client monitor used in the side by side demo |
 | `examples/` | Small WASI programs: hello, sandbox escape attempts, traps, threads |
 | `tests/` | Runner for the official WASI test suite over ssh, the two `wasmrm` test scripts, result files, and the native probes used to pin down QNX behaviour |
 | `scripts/` | Build, QEMU and test helpers |
@@ -239,8 +277,9 @@ modules to it. With `scripts/run-qemu.sh`, ssh listens on port 2222 (user
 
 ```sh
 ssh -p 2222 root@localhost "mkdir -p /data/demo/sandbox && echo hi > /data/demo/sandbox/note.txt"
-scp -O -P 2222 build/x86_64/iwasm build/x86_64/wasmrm prebuilt/*.wasm \
-    prebuilt/x86_64/*.aot tests/*.sh root@localhost:/data/demo/
+scp -O -P 2222 build/x86_64/iwasm build/x86_64/wasmrm build/x86_64/nativerm \
+    build/x86_64/devmon prebuilt/*.wasm prebuilt/x86_64/*.aot tests/*.sh \
+    root@localhost:/data/demo/
 ```
 
 For an aarch64le target use `build/aarch64le` and `prebuilt/aarch64le`.
@@ -394,8 +433,9 @@ not, each explained with symptom, cause and fix in
   stopped (AOT code without the checks, or a blocking host call), `wasmrm`
   exits one more deadline later so that its clients are released with an
   error.
-- Not sent upstream yet. [docs/UPSTREAMING.md](docs/UPSTREAMING.md) has the
-  plan and what has been checked against WAMR's `main` branch.
+- Not sent upstream: an open pull request by someone else already covers
+  the platform. [docs/UPSTREAMING.md](docs/UPSTREAMING.md) has the plan and
+  what has been checked against WAMR's `main` branch.
 
 ## License
 
