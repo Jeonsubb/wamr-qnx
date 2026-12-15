@@ -117,9 +117,11 @@ To run WebAssembly on QNX at all, the project first ports the
   This port was written independently of it. I have not opened a second
   pull request for the same files; [docs/UPSTREAMING.md](docs/UPSTREAMING.md)
   lists what this port does differently and how I plan to offer those
-  parts. What this project has beyond that pull request: the resource
-  manager, runs on aarch64le as well as x86_64, and the WASI test suite
-  results.
+  parts. Measured on WAMR `main` with the same targets and test suite,
+  #5200 passes 64 of 69 tests and this port 66 of 69; the difference is the
+  trailing slash errno, and `patches/upstream/` has it as a 42 line patch on
+  top of #5200 that brings #5200 to 66 of 69 as well
+  ([comparison](tests/results/upstream-5200-comparison.txt)).
 
 ## What it looks like
 
