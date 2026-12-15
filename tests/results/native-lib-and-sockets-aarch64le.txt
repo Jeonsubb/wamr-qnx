@@ -1,0 +1,22 @@
+# uname -srm
+QNX 8.0.0 QEMU_virt
+[exit 0]
+# ./iwasm nativeapp.wasm
+[03:51:06:789 - 1]: warning: failed to link import function (env, qnx_uname)
+Exception: failed to call unlinked import function (env, qnx_uname)
+[exit 1]
+# ./iwasm --native-lib=./libqnxinfo.so nativeapp.wasm
+native library says: QNX 8.0.0 QEMU_virt
+[exit 0]
+# ./iwasm echo_client.wasm
+connect: Permission denied
+[exit 1]
+# ./iwasm --addr-pool=127.0.0.1/32 echo_server.wasm &
+# ./iwasm --addr-pool=127.0.0.1/32 echo_client.wasm
+client: got back "hello over a QNX socket"
+[exit 0]
+[server exit 0]
+# cat server.out
+server: listening on 127.0.0.1:5599
+server: received "hello over a QNX socket"
+server: echoed 23 bytes, done
