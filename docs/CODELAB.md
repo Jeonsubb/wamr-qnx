@@ -149,6 +149,7 @@ traps      1
 timeouts   1
 instances  4
 loads      2
+restores   0
 last_fault rm_write: no return within 200 ms
 ```
 

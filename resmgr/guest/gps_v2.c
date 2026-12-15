@@ -21,10 +21,18 @@
 
 #define MAX_SATS 12
 
-static int have_fix;
-static double lat, lon, alt;
-static unsigned sats, sentences, rejected;
-static uint16_t sats_seen[MAX_SATS + 1];
+/* Version 1's state with two fields appended, under the same id: wasmrm
+   carries the last fix over when this version replaces version 1. */
+static struct {
+    double lat, lon;
+    uint32_t have_fix, sats, sentences;
+    uint16_t sats_seen[MAX_SATS + 1];
+    /* new in version 2 */
+    uint32_t rejected;
+    double alt;
+} st;
+RM_STATE(st, 0x475053 /* "GPS" */)
+
 static char report[200];
 static int report_len;
 
@@ -134,14 +142,14 @@ parse(const char *p)
     if (la > 9000 || lo > 18000 || a > 100000)
         return 0;
 
-    sats_seen[(unsigned)n]++;
-    sentences++;
-    have_fix = q != 0;
-    if (have_fix) {
-        lat = ns == 'S' ? -degrees(la) : degrees(la);
-        lon = ew == 'W' ? -degrees(lo) : degrees(lo);
-        sats = (unsigned)n;
-        alt = a;
+    st.sats_seen[(unsigned)n]++;
+    st.sentences++;
+    st.have_fix = q != 0;
+    if (st.have_fix) {
+        st.lat = ns == 'S' ? -degrees(la) : degrees(la);
+        st.lon = ew == 'W' ? -degrees(lo) : degrees(lo);
+        st.sats = (unsigned)n;
+        st.alt = a;
     }
     return 1;
 }
@@ -155,7 +163,7 @@ rm_write(int64_t offset, int32_t len)
     memcpy(text, rm_io, (size_t)len);
     text[len] = '\0';
     if (!parse(text)) {
-        rejected++;
+        st.rejected++;
         return -EINVAL;
     }
     return len;
@@ -165,15 +173,16 @@ int32_t
 rm_read(int64_t offset, int32_t max)
 {
     if (offset == 0) {
-        if (have_fix)
+        if (st.have_fix)
             report_len = snprintf(report, sizeof(report),
                                   "v2 fix=1 lat=%.5f lon=%.5f alt=%.1f sats=%u "
                                   "sentences=%u rejected=%u\n",
-                                  lat, lon, alt, sats, sentences, rejected);
+                                  st.lat, st.lon, st.alt, st.sats,
+                                  st.sentences, st.rejected);
         else
             report_len = snprintf(report, sizeof(report),
                                   "v2 fix=0 sentences=%u rejected=%u\n",
-                                  sentences, rejected);
+                                  st.sentences, st.rejected);
         if (report_len > (int)sizeof(report) - 1)
             report_len = (int)sizeof(report) - 1;
     }

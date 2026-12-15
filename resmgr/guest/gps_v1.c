@@ -25,10 +25,14 @@
 
 #define MAX_SATS 12
 
-static int have_fix;
-static double lat, lon;
-static unsigned sats, sentences;
-static uint16_t sats_seen[MAX_SATS + 1]; /* how often each count was reported */
+/* What must survive a restart of the parser. wasmrm keeps a copy. */
+static struct {
+    double lat, lon;
+    uint32_t have_fix, sats, sentences;
+    uint16_t sats_seen[MAX_SATS + 1]; /* how often each count was reported */
+} st;
+RM_STATE(st, 0x475053 /* "GPS" */)
+
 static char report[160];
 static int report_len;
 
@@ -115,14 +119,14 @@ rm_write(int64_t offset, int32_t len)
         return -EINVAL;
     n = (unsigned)number(&p);
 
-    sats_seen[n]++; /* BUG 2: n comes from the wire and is not checked */
+    st.sats_seen[n]++; /* BUG 2: n comes from the wire and is not checked */
 
-    sentences++;
-    have_fix = quality != 0;
-    if (have_fix) {
-        lat = ns == 'S' ? -la : la;
-        lon = ew == 'W' ? -lo : lo;
-        sats = n;
+    st.sentences++;
+    st.have_fix = quality != 0;
+    if (st.have_fix) {
+        st.lat = ns == 'S' ? -la : la;
+        st.lon = ew == 'W' ? -lo : lo;
+        st.sats = n;
     }
     return len;
 }
@@ -131,13 +135,13 @@ int32_t
 rm_read(int64_t offset, int32_t max)
 {
     if (offset == 0) {
-        if (have_fix)
+        if (st.have_fix)
             report_len = snprintf(report, sizeof(report),
                                   "fix=1 lat=%.5f lon=%.5f sats=%u sentences=%u\n",
-                                  lat, lon, sats, sentences);
+                                  st.lat, st.lon, st.sats, st.sentences);
         else
             report_len = snprintf(report, sizeof(report),
-                                  "fix=0 sentences=%u\n", sentences);
+                                  "fix=0 sentences=%u\n", st.sentences);
         if (report_len > (int)sizeof(report) - 1)
             report_len = (int)sizeof(report) - 1;
     }

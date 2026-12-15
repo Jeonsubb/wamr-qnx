@@ -54,4 +54,20 @@ rm_reply(int64_t offset, int32_t max, const char *text, int32_t len)
     return max;
 }
 
+/*
+ * Optional: state that survives a restart. RM_STATE(object, id) names one
+ * object. wasmrm keeps a copy of it after every call that returns and puts
+ * the copy back into the fresh instance after a fault. After SIGHUP the copy
+ * goes into the new module if that declares the same id and an object at
+ * least as large, so a new version may append fields. The object has to be
+ * plain data: no pointers.
+ */
+#define RM_STATE(object, id)                                              \
+    int32_t RM_EXPORT(rm_state)(void)                                     \
+    {                                                                     \
+        return (int32_t)(uintptr_t)&(object);                             \
+    }                                                                     \
+    int32_t RM_EXPORT(rm_state_size)(void) { return (int32_t)sizeof(object); } \
+    int32_t RM_EXPORT(rm_state_id)(void) { return (int32_t)(id); }
+
 #endif /* WASM_RESMGR_H */

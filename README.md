@@ -25,8 +25,9 @@ resource manager whose device logic is a WebAssembly module:
 | --- | --- | --- |
 | The part never returns | Clients stay blocked until someone ends the process | The call ends at its deadline, the client gets `ETIMEDOUT` (ahead-of-time compiled guests need the stop checks, see [Limitations](#limitations)) |
 | The part faults | The process dies and open descriptors go with it | The client gets `EIO`, a fresh instance takes over, descriptors stay valid |
+| Its state after a fault | Gone with the process | The copy from the last good call is put back |
 | What the part can reach | Whatever the process can | Its own memory, the bytes of the request and the WASI calls the host grants (no files unless `--dir` is given) |
-| Shipping a fix | New binary per architecture, restart | One file for every architecture, `SIGHUP`, clients stay connected |
+| Shipping a fix | New binary per architecture, restart | One file for every architecture, `SIGHUP`, clients stay connected, state is carried over |
 
 To run WebAssembly on QNX at all, the project first ports the
 [WebAssembly Micro Runtime](https://github.com/bytecodealliance/wasm-micro-runtime)
@@ -39,8 +40,8 @@ To run WebAssembly on QNX at all, the project first ports the
   Of the 72 tests in the official WASI test suite, 3 are skipped by the
   upstream expectations for WAMR and 66 of the other 69 pass on each target.
   WASI threads work.
-- **wasmrm:** the timeout, fault and update rows above, checked on both
-  targets by two scripts that run on the target (17 and 52 checks).
+- **wasmrm:** the timeout, fault, state and update rows above, checked on
+  both targets by two scripts that run on the target (22 and 52 checks).
 - **Upstream:** not submitted yet. The patch applies unchanged to WAMR `main`
   and builds there; the plan is in [docs/UPSTREAMING.md](docs/UPSTREAMING.md).
 
@@ -53,11 +54,15 @@ own priority (the "priority" case in `tests/test_wasmrm.sh`).
 
 What it costs. The guest is not native code and cannot touch hardware, so
 this is for the logic behind a device (parsing, filtering, conversion), not
-for the code that talks to the chip. A guest that is restarted after a fault
-starts with empty state. A wrong write that stays inside the guest's own
-memory is not caught; it can only corrupt the guest.
+for the code that talks to the chip. State survives a restart only if the
+guest declares it (one plain data object, `RM_STATE` in
+`resmgr/guest/wasm_resmgr.h`). A wrong write that stays inside the guest's
+own memory is not caught; it can only corrupt the guest, and in case the
+saved state itself is what makes the guest fault, it is dropped after three
+faults in a row (which also drops a good state after three bad inputs in a
+row with no successful call in between).
 
-Demo video (under three minutes): https://youtu.be/IP0tRE62Klc
+Demo video (under three minutes): https://youtu.be/sqJSnd4u47Q
 
 ## What it looks like
 
@@ -71,8 +76,8 @@ One client opens the device and keeps it open for the whole session:
 ```
 # cp gps_v1.wasm gps.wasm
 # ./wasmrm -t 200 /dev/wasm/gps gps.wasm &
-wasmrm: loaded gps.wasm (107601 bytes, bytecode), I/O buffer 4096 bytes
-wasmrm: serving /dev/wasm/gps (pid 155131925), deadline 200 ms per guest call
+wasmrm: loaded gps.wasm (107688 bytes, bytecode), I/O buffer 4096 bytes
+wasmrm: serving /dev/wasm/gps (pid 162914325), deadline 200 ms per guest call
 # exec 3>/dev/wasm/gps
 # echo '$GPGGA,123519,3513.992,N,12904.866,E,1,08,0.9,12.3,M,,M,,*60' >&3; cat /dev/wasm/gps
 fix=1 lat=35.23320 lon=129.08110 sats=8 sentences=1
@@ -80,14 +85,18 @@ fix=1 lat=35.23320 lon=129.08110 sats=8 sentences=1
 
 Line noise puts a letter into a number. The parser loops for ever on it. A
 QNX timer sends a pulse to a watchdog thread, the guest is stopped and the
-client gets `ETIMEDOUT`. (The write goes through `cat` because the shell's
-`echo` does not print the error.)
+client gets `ETIMEDOUT`. The fresh instance gets the state of the last good
+call, so the last fix is still there. (The write goes through `cat` because
+the shell's `echo` does not print the error.)
 
 ```
 # echo '$GPGGA,123520,35x3.992,N,12904.866,E,1,08,0.9,12.3,M,,M,,*23' | cat >&3
 wasmrm: guest missed the 200 ms deadline in rm_write(), stopped
 wasmrm: guest restarted (fault #1), device stays up
+wasmrm: state of the last good call put back (56 bytes)
 cat: xwrite: Connection timed out
+# cat /dev/wasm/gps
+fix=1 lat=35.23320 lon=129.08110 sats=8 sentences=1
 ```
 
 A corrupt satellite count, which the parser uses as an array index. The
@@ -98,21 +107,25 @@ gets `EIO`. The next sentence on the same descriptor is parsed as usual:
 # echo '$GPGGA,123521,3513.992,N,12904.866,E,1,9999999,0.9,12.3,M,,M,,*5A' | cat >&3
 wasmrm: guest trapped in rm_write(): Exception: out of bounds memory access
 wasmrm: guest restarted (fault #2), device stays up
+wasmrm: state of the last good call put back (56 bytes)
 cat: xwrite: Input/output error
 # echo '$GPGGA,123522,3514.010,N,12904.901,E,1,09,0.8,14.1,M,,M,,*68' >&3; cat /dev/wasm/gps
-fix=1 lat=35.23350 lon=129.08168 sats=9 sentences=1
+fix=1 lat=35.23350 lon=129.08168 sats=9 sentences=2
 ```
 
 The vendor ships a fix (`resmgr/guest/gps_v2.c`). It is one file, the same
-for x86_64 and aarch64le, and it goes into the running device:
+for x86_64 and aarch64le, and it goes into the running device. Version 2
+declares version 1's state with two fields appended, so the host hands the
+state over:
 
 ```
 # cp gps_v2.wasm gps.wasm; slay -s SIGHUP wasmrm
-wasmrm: loaded gps.wasm (108254 bytes, bytecode), I/O buffer 4096 bytes
+wasmrm: loaded gps.wasm (108342 bytes, bytecode), I/O buffer 4096 bytes
+wasmrm: state carried over to the new module (56 bytes)
 # echo '$GPGGA,123520,35x3.992,N,12904.866,E,1,08,0.9,12.3,M,,M,,*23' | cat >&3
 cat: xwrite: Invalid argument
 # echo '$GPGGA,123522,3514.010,N,12904.901,E,1,09,0.8,14.1,M,,M,,*68' >&3; cat /dev/wasm/gps
-v2 fix=1 lat=35.23350 lon=129.08168 alt=14.1 sats=9 sentences=1 rejected=1
+v2 fix=1 lat=35.23350 lon=129.08168 alt=14.1 sats=9 sentences=3 rejected=1
 ```
 
 The descriptor opened with `exec 3>` at the top was never reopened and the server
@@ -121,19 +134,20 @@ second path, readable with `cat`:
 
 ```
 # cat /dev/wasm/gps.info
-module     gps.wasm (bytecode, 108254 bytes)
+module     gps.wasm (bytecode, 108342 bytes)
 state      running
 buffer     4096 bytes
 deadline   200 ms
-calls      12
+calls      14
 traps      1
 timeouts   1
 instances  4
 loads      2
+restores   3
 last_fault rm_write: Exception: out of bounds memory access
 ```
 
-`sh test_gps.sh` runs this scenario as 17 checks on the target.
+`sh test_gps.sh` runs this scenario as 22 checks on the target.
 
 A guest does not have to be C. `resmgr/guest-rust` is a `no_std` Rust guest,
 5 KB, with no imports at all:
@@ -162,7 +176,7 @@ Rows 3 to 8 were run on the target named in row 2.
 | WASI test suite, AOT | 66 of 69 pass | 66 of 69 pass |
 | Memory and stack overflow traps (signal based) | work | work |
 | WASI threads (`examples/threads`) | work, interpreter and AOT | work, interpreter and AOT |
-| `wasmrm`, GPS parser scenario (`tests/test_gps.sh`) | 17 of 17 pass | 17 of 17 pass |
+| `wasmrm`, GPS parser scenario (`tests/test_gps.sh`) | 22 of 22 pass | 22 of 22 pass |
 | `wasmrm`, general cases (`tests/test_wasmrm.sh`) | 52 of 52 pass | 52 of 52 pass |
 
 The same three tests fail on both architectures. They check nanosecond file
@@ -303,7 +317,7 @@ first. `test_gps.sh` is the GPS scenario from the top of this page;
 ok 1 - v1: a valid sentence gives a fix
 ok 2 - v1: a letter in a number hangs the parser; the client gets ETIMEDOUT
 ...
-# pass 17, fail 0
+# pass 22, fail 0
 # sh test_wasmrm.sh
 ok 1 - bytecode: /dev/wasm/t_stats is a character device
 ok 2 - bytecode: /dev/wasm/t_stats.info exists

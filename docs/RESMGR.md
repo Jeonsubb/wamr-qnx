@@ -9,7 +9,7 @@ its clients, and clients lose their file descriptors when it is restarted.
 
 `wasmrm` splits a resource manager in two:
 
-- The host (`resmgr/wasmrm.c`, about 900 lines of C) registers the path,
+- The host (`resmgr/wasmrm.c`, about 1000 lines of C) registers the path,
   receives messages with the standard `dispatch`/`resmgr`/`iofunc` layers and
   replies to clients. It contains no device specific code.
 - The guest is a WebAssembly module that turns bytes into bytes. It runs
@@ -58,7 +58,7 @@ for drivers that touch hardware.
 | --- | --- | --- |
 | Wild pointer write | Process dies with `SIGSEGV`, or memory is silently corrupted | Trap. Client gets `EIO`, instance is replaced |
 | Endless loop | Clients stay blocked until something kills the process | Client gets `ETIMEDOUT` after the deadline |
-| After the failure | Path disappears until a supervisor restarts the process; clients must reopen | Path and open descriptors stay valid; guest state is reset |
+| After the failure | Path disappears until a supervisor restarts the process; clients must reopen | Path and open descriptors stay valid; declared state is put back, the rest is reset |
 | What the code can reach | Whatever the process may, as limited by its abilities and security policy | Its own memory and what the host passes in |
 | Updating the logic | Replace the binary and restart the process | Replace the file and send `SIGHUP` |
 | Hardware access, interrupts, `devctl`, `mmap` | Yes | No |
@@ -105,6 +105,7 @@ traps      1
 timeouts   1
 instances  4
 loads      2
+restores   0
 last_fault rm_write: no return within 200 ms
 ```
 
@@ -118,7 +119,8 @@ while restarts succeed.
 ## Guest ABI
 
 The guest exports four functions. For C, `resmgr/guest/wasm_resmgr.h`
-provides the first two and declares the others.
+provides the first two and declares the others. Three more are optional and
+come from the `RM_STATE` macro (see "State that survives a restart").
 
 | Export | Meaning |
 | --- | --- |
@@ -188,8 +190,48 @@ through writing, running, breaking and updating a guest.
 2. The exec env and the instance are destroyed. The loaded module is kept.
 3. A new instance is created from the same module, so the guest starts from
    its initial state.
-4. The client that triggered the trap gets `EIO`. Other clients notice
-   nothing except that the guest's state was reset.
+4. If the guest declared a state object, the copy taken after the last call
+   that returned is put into the new instance (next section).
+5. The client that triggered the trap gets `EIO`. Other clients notice
+   nothing, or, for a guest without a state object, that its state was
+   reset.
+
+## State that survives a restart
+
+A guest may declare one object as its state:
+
+```c
+static struct {
+    double lat, lon;
+    uint32_t have_fix, sats, sentences;
+} st;
+RM_STATE(st, 0x475053)
+```
+
+`RM_STATE` adds three exports: `rm_state`, `rm_state_size` and
+`rm_state_id`. The host does the rest:
+
+- After every guest call that returns, it copies the object out of guest
+  memory.
+- After a trap or a timeout, it copies that last good version into the fresh
+  instance. Whatever the failed call did to the object is discarded with the
+  old instance.
+- After `SIGHUP`, the copy goes into the new module if that declares the
+  same id and an object at least as large. A new version can therefore
+  append fields, which keep their initial values. `gps_v2.c` does this with
+  `gps_v1.c`'s state. With a different id or a smaller object, the new
+  module starts empty.
+- If the guest faults three times in a row with no good call in between, the
+  saved copy is suspected of being the cause and is dropped; the guest then
+  starts empty. The host cannot tell the cause, so three faults in a row
+  from bad input drop a good state too. Any call that returns, a read
+  included, resets the count.
+
+The object has to be plain data, at most 64 KiB, with no pointers: it is
+copied as bytes into an instance whose heap is new. A module whose state
+object is empty, larger than that, or lacks one of the three exports is
+refused at load. `restores` in the `.info` node counts how often a copy was
+put back or carried over.
 
 ## The deadline
 
@@ -305,6 +347,7 @@ failed with `ESRCH` and the paths were gone.
 - Not hardened: it logs to stderr instead of slogger2, runs as root without
   dropping abilities after `resmgr_attach`, and creates the device with mode
   0666.
-- The guest keeps its state in memory; a trap, a timeout or a reload resets
-  it. A guest that needs to keep state across restarts can be given a
-  directory with `--dir` and use ordinary file I/O.
+- State is kept across a guest restart and a reload only for the one object
+  a guest declares with `RM_STATE`, and only in the host's memory: it does
+  not survive a restart of `wasmrm` itself. A guest that needs that can be
+  given a directory with `--dir` and use ordinary file I/O.

@@ -69,9 +69,20 @@ struct guest {
     uint32_t buf_size;
     uint32_t image_size;
     bool is_aot;
-    unsigned long calls, traps, timeouts, starts, loads;
+    unsigned long calls, traps, timeouts, starts, loads, restores;
     char last_fault[128];
+    /* Optional guest state that survives a restart (rm_state exports) */
+    uint32_t state_addr, state_size, state_id;
+    uint8_t *saved; /* copy taken after the last call that returned */
+    uint32_t saved_size, saved_cap, saved_id;
+    unsigned faults_in_row;
 };
+
+/* Largest state object a guest may declare */
+#define MAX_STATE_SIZE 65536u
+/* After this many faults with no good call in between, the saved state is
+   suspected of causing them and is dropped */
+#define MAX_FAULTS_IN_ROW 3
 
 /*
  * Deadline for guest calls.
@@ -374,6 +385,7 @@ guest_start(struct guest *g)
 {
     char err[160];
 
+    g->state_size = 0;
     g->inst = wasm_runtime_instantiate(g->module, GUEST_STACK_SIZE,
                                        GUEST_HEAP_SIZE, err, sizeof(err));
     if (!g->inst) {
@@ -401,11 +413,68 @@ guest_start(struct guest *g)
                g->file);
         goto fail;
     }
+    if (wasm_runtime_lookup_function(g->inst, "rm_state")) {
+        if (!call_i32(g, "rm_state", &g->state_addr)
+            || !call_i32(g, "rm_state_size", &g->state_size)
+            || !call_i32(g, "rm_state_id", &g->state_id))
+            goto fail;
+        if (g->state_size == 0 || g->state_size > MAX_STATE_SIZE
+            || !wasm_runtime_validate_app_addr(g->inst, g->state_addr,
+                                               g->state_size)) {
+            logmsg("%s: rm_state()/rm_state_size() is not a valid object of "
+                   "at most %u bytes", g->file, MAX_STATE_SIZE);
+            goto fail;
+        }
+    }
     g->starts++;
     return true;
 fail:
     guest_stop(g);
     return false;
+}
+
+/* Keep a copy of the guest's state object. Called after a call returned. */
+static void
+state_save(struct guest *g)
+{
+    if (!g->state_size
+        || !wasm_runtime_validate_app_addr(g->inst, g->state_addr,
+                                           g->state_size))
+        return;
+    if (g->saved_cap < g->state_size) {
+        uint8_t *p = realloc(g->saved, g->state_size);
+        if (!p) {
+            /* better no copy than one older than the last good call */
+            g->saved_size = 0;
+            logmsg("cannot keep guest state: out of memory");
+            return;
+        }
+        g->saved = p;
+        g->saved_cap = g->state_size;
+    }
+    memcpy(g->saved, wasm_runtime_addr_app_to_native(g->inst, g->state_addr),
+           g->state_size);
+    g->saved_size = g->state_size;
+    g->saved_id = g->state_id;
+}
+
+/*
+ * Put the saved copy into the current instance. The instance must declare
+ * the same id and an object at least as large: a newer module may append
+ * fields, which then keep their initial values.
+ */
+static bool
+state_restore(struct guest *g)
+{
+    if (!g->saved_size || !g->state_size || g->saved_id != g->state_id
+        || g->saved_size > g->state_size
+        || !wasm_runtime_validate_app_addr(g->inst, g->state_addr,
+                                           g->state_size))
+        return false;
+    memcpy(wasm_runtime_addr_app_to_native(g->inst, g->state_addr), g->saved,
+           g->saved_size);
+    g->restores++;
+    return true;
 }
 
 /* (Re)load the module file. The old module stays in place if this fails. */
@@ -454,6 +523,17 @@ guest_load(struct guest *g)
         wasm_runtime_get_file_package_type(image, size) == Wasm_Module_AoT;
     logmsg("loaded %s (%u bytes, %s), I/O buffer %u bytes", g->file, size,
            g->is_aot ? "AOT" : "bytecode", g->buf_size);
+    g->faults_in_row = 0;
+    if (g->saved_size) {
+        if (state_restore(g))
+            logmsg("state carried over to the new module (%u bytes)",
+                   g->saved_size);
+        else {
+            logmsg("saved state not carried over (id 0x%x, %u bytes): the "
+                   "new module starts empty", g->saved_id, g->saved_size);
+            g->saved_size = 0;
+        }
+    }
     return true;
 }
 
@@ -475,8 +555,11 @@ guest_call(struct guest *g, wasm_function_inst_t fn, const char *name,
     wd_arm(g->inst);
     ok = wasm_runtime_call_wasm_a(g->env, fn, 1, &res, 2, args);
     stopped = wd_disarm();
-    if (ok && !stopped)
+    if (ok && !stopped) {
+        g->faults_in_row = 0;
+        state_save(g);
         return res.of.i32;
+    }
 
     /*
      * A stopped instance is not reused even if the call got to its end in
@@ -496,9 +579,18 @@ guest_call(struct guest *g, wasm_function_inst_t fn, const char *name,
         logmsg("guest trapped in %s(): %s", name, guest_exception(g));
     }
     guest_stop(g);
-    if (guest_start(g))
+    if (guest_start(g)) {
         logmsg("guest restarted (fault #%lu), device stays up",
                g->traps + g->timeouts);
+        if (g->saved_size && ++g->faults_in_row >= MAX_FAULTS_IN_ROW) {
+            g->saved_size = 0;
+            logmsg("%d faults in a row: saved state dropped, guest starts "
+                   "empty", MAX_FAULTS_IN_ROW);
+        }
+        else if (state_restore(g))
+            logmsg("state of the last good call put back (%u bytes)",
+                   g->saved_size);
+    }
     else
         logmsg("guest could not be restarted; requests fail with EIO "
                "until SIGHUP");
@@ -672,11 +764,12 @@ info_read(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb)
                        "timeouts   %lu\n"
                        "instances  %lu\n"
                        "loads      %lu\n"
+                       "restores   %lu\n"
                        "last_fault %s\n",
                        g->file, g->is_aot ? "AOT" : "bytecode", g->image_size,
                        g->inst ? "running" : "failed", g->buf_size,
                        wd.deadline_ms, g->calls, g->traps, g->timeouts,
-                       g->starts, g->loads,
+                       g->starts, g->loads, g->restores,
                        g->last_fault[0] ? g->last_fault : "none");
         if (len > (int)sizeof(text) - 1)
             len = (int)sizeof(text) - 1;
@@ -893,6 +986,7 @@ main(int argc, char **argv)
     guest_stop(&guest);
     wasm_runtime_unload(guest.module);
     free(guest.image);
+    free(guest.saved);
     wasm_runtime_destroy();
     return 0;
 }
