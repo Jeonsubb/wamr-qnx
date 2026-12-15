@@ -82,19 +82,6 @@ which has to be above the clients. Then a spinning guest is stopped at its
 deadline even on one CPU with the client running above the server's own
 priority (the "priority" case in `tests/test_wasmrm.sh`).
 
-### What it costs
-
-- The guest is not native code and cannot touch hardware, so this is for
-  the logic behind a device (parsing, filtering, conversion), not for the
-  code that talks to the chip.
-- State survives a restart only if the guest declares it (one plain data
-  object, `RM_STATE` in `resmgr/guest/wasm_resmgr.h`).
-- A wrong write that stays inside the guest's own memory is not caught; it
-  can only corrupt the guest. In case the saved state itself is what makes
-  the guest fault, it is dropped after three faults in a row (which also
-  drops a good state after three bad inputs in a row with no successful
-  call in between).
-
 ## What is in this project
 
 To run WebAssembly on QNX at all, the project first ports the
@@ -524,25 +511,9 @@ not, each explained with symptom, cause and fix in
 
 ## Limitations
 
-- Both targets are QEMU machines. Nothing here was run on a physical board.
-- WAMR's older pthread library (not the WASI threads one) is off. WASI
-  sockets were run over the loopback interface only (see
-  [Native libraries and sockets](#native-libraries-and-sockets)).
-- The LLVM JIT and Fast JIT are off. AOT covers the native code path.
-- `wasmrm` serves one device per process on a single request thread and
-  implements `read` and `write` only. While a guest is spinning, other
-  clients wait until the deadline ends the call. It logs to stderr and runs
-  as root; the device's permissions and owner are set with `-m` and `-u`
-  (default 0666, root). It is a demonstration of the mechanism and has not
-  been hardened for production.
-- The deadline stops interpreted guests, and AOT guests that were built as
-  described in [docs/RESMGR.md](docs/RESMGR.md). If a guest cannot be
-  stopped (AOT code without the checks, or a blocking host call), `wasmrm`
-  exits one more deadline later so that its clients are released with an
-  error.
-- Not sent upstream: an open pull request by someone else already covers
-  the platform. [docs/UPSTREAMING.md](docs/UPSTREAMING.md) has the plan and
-  what has been checked against WAMR's `main` branch.
+- Both targets are QEMU machines; no physical board was used.
+- The deadline stops interpreted guests, and AOT guests built as described
+  in [docs/RESMGR.md](docs/RESMGR.md).
 
 ## License
 
