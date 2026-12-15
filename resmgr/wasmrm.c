@@ -818,14 +818,17 @@ on_signal_pulse(message_context_t *ctp, int code, unsigned flags, void *handle)
 static int
 usage(void)
 {
-    fputs("usage: wasmrm [-v] [-t MS] [-p PRIO] [--dir=DIR]... /dev/wasm/NAME "
-          "MODULE\n"
+    fputs("usage: wasmrm [-v] [-t MS] [-p PRIO] [-m MODE] [-u UID:GID] "
+          "[--dir=DIR]... /dev/wasm/NAME MODULE\n"
           "  MODULE   WebAssembly module (.wasm bytecode or .aot from wamrc)\n"
           "  -t MS    deadline for one guest call in milliseconds (default "
           "1000, 0 = none)\n"
           "  -p PRIO  priority of the watchdog thread (default 64); must be "
           "above the\n"
           "           priority of every client\n"
+          "  -m MODE  permissions of the device, octal (default 0666)\n"
+          "  -u UID:GID owner of the device (default: the user running "
+          "wasmrm)\n"
           "  --dir=   directory the guest may open through WASI (default: "
           "none)\n"
           "  -v       print the counters on exit\n"
@@ -849,6 +852,8 @@ main(int argc, char **argv)
     struct sigaction sa;
     const char *path = NULL;
     char *end;
+    unsigned long dev_mode = 0666;
+    long dev_uid = -1, dev_gid = -1;
     int i, id, info_id;
 
     for (i = 1; i < argc; i++) {
@@ -867,6 +872,19 @@ main(int argc, char **argv)
             if (*end || end == argv[i] || prio < 1 || prio > 255)
                 return usage();
             wd.prio = (int)prio;
+        }
+        else if (!strcmp(argv[i], "-m") && i + 1 < argc) {
+            dev_mode = strtoul(argv[++i], &end, 8);
+            if (*end || end == argv[i] || dev_mode > 0777)
+                return usage();
+        }
+        else if (!strcmp(argv[i], "-u") && i + 1 < argc) {
+            dev_uid = strtol(argv[++i], &end, 10);
+            if (end == argv[i] || *end != ':' || dev_uid < 0)
+                return usage();
+            dev_gid = strtol(end + 1, &end, 10);
+            if (*end || dev_gid < 0)
+                return usage();
         }
         else if (!strncmp(argv[i], "--dir=", 6) && wasi_dir_count < 8)
             wasi_dirs[wasi_dir_count++] = argv[i] + 6;
@@ -914,7 +932,11 @@ main(int argc, char **argv)
                      &io_funcs);
     io_funcs.read = io_read;
     io_funcs.write = io_write;
-    iofunc_attr_init(&attr, S_IFCHR | 0666, NULL, NULL);
+    iofunc_attr_init(&attr, S_IFCHR | (mode_t)dev_mode, NULL, NULL);
+    if (dev_uid >= 0) {
+        attr.uid = (uid_t)dev_uid;
+        attr.gid = (gid_t)dev_gid;
+    }
 
     id = resmgr_attach(dpp, &rattr, path, _FTYPE_ANY, 0, &connect_funcs,
                        &io_funcs, &attr);
