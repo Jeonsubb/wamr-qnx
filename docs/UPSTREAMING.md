@@ -47,8 +47,10 @@ changed in it.
 
 The two tests the patch fixes are `path_link` and
 `path_symlink_trailing_slashes`. The patch is 42 added lines in
-`posix_file.c` and applies on top of #5200; it is what I intend to offer to
-its author or as a follow-up pull request. The full table, with the failing
+`posix_file.c` and applies on top of #5200. It is open as
+[#5282](https://github.com/wasm-micro-runtime/wasm-micro-runtime/pull/5282);
+it is inside `#if defined(__QNX__)`, so it can be merged before or after
+#5200. The full table, with the failing
 test names: `tests/results/upstream-5200-comparison.txt`.
 
 The sections below describe the state of this port's patch as it stands.
