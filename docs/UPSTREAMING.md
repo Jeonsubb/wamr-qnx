@@ -31,6 +31,26 @@ ports compute the stack boundary slightly differently (this one adds the
 guard size); I checked with a probe that #5200's boundary is correct, so
 that is not a defect in it.
 
+### Measured on WAMR main (2026-12-16)
+
+Both were run on WAMR `main` at `e14f7458`, on both targets, with the
+interpreter and with AOT (`wamrc` built from the same commit). #5200 needed
+three typedefs that `main` added after it was opened (`os_poll_file_handle`,
+`os_nfds_t`, `os_timespec`) before it would compile; nothing else was
+changed in it.
+
+| | x86_64 interp | x86_64 AOT | aarch64le interp | aarch64le AOT |
+| --- | --- | --- | --- | --- |
+| #5200 | 64 of 69 | 64 of 69 | 64 of 69 | 64 of 69 |
+| #5200 + `patches/upstream/0001-qnx-trailing-slash-errno.patch` | 66 of 69 | 66 of 69 | 66 of 69 | 66 of 69 |
+| this port | 66 of 69 | 66 of 69 | 66 of 69 | 66 of 69 |
+
+The two tests the patch fixes are `path_link` and
+`path_symlink_trailing_slashes`. The patch is 42 added lines in
+`posix_file.c` and applies on top of #5200; it is what I intend to offer to
+its author or as a follow-up pull request. The full table, with the failing
+test names: `tests/results/upstream-5200-comparison.txt`.
+
 The sections below describe the state of this port's patch as it stands.
 
 ## Checked
