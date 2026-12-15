@@ -121,7 +121,9 @@ To run WebAssembly on QNX at all, the project first ports the
   #5200 passes 64 of 69 tests and this port 66 of 69; the difference is the
   trailing slash errno, and `patches/upstream/` has it as a 42 line patch on
   top of #5200 that brings #5200 to 66 of 69 as well
-  ([comparison](tests/results/upstream-5200-comparison.txt)).
+  ([comparison](tests/results/upstream-5200-comparison.txt)). That patch is
+  open upstream as
+  [#5282](https://github.com/wasm-micro-runtime/wasm-micro-runtime/pull/5282).
 
 ## What it looks like
 
