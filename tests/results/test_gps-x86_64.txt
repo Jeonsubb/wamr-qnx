@@ -1,0 +1,20 @@
+QNX qnx-wamr 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+ok 1 - v1: a valid sentence gives a fix
+ok 2 - v1: a letter in a number hangs the parser; the client gets ETIMEDOUT
+ok 3 - v1: the hang was counted as a timeout
+ok 4 - v1: same descriptor, next sentence is parsed
+ok 5 - v1: a huge satellite count faults the parser; the client gets EIO
+ok 6 - v1: the fault was counted as a trap
+ok 7 - v1: same descriptor, next sentence is parsed
+ok 8 - v2: loaded into the running server
+ok 9 - v2: the letter is refused with EINVAL
+ok 10 - v2: the huge count is refused with EINVAL
+ok 11 - v2: a wrong checksum is refused with EINVAL
+ok 12 - v2: a latitude of 95 degrees is refused with EINVAL
+ok 13 - v2: a sentence without a fix is accepted
+ok 14 - v2: no new faults
+ok 15 - v2: same descriptor as at the start, valid sentence gives a fix
+ok 16 - the server process was never restarted
+ok 17 - pathname is gone after SIGTERM
+1..17
+# pass 17, fail 0

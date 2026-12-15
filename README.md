@@ -1,105 +1,139 @@
 # wamr-qnx: WebAssembly on QNX 8.0
 
-A port of the [WebAssembly Micro Runtime](https://github.com/bytecodealliance/wasm-micro-runtime)
-(WAMR 2.4.6) to QNX OS 8.0, and a tool built on it: `wasmrm`, a QNX resource
-manager whose device logic is a WebAssembly module.
+**A vendor's parser bug should not take the device down.**
+
+A QNX system is put together from parts written by different parties: the
+integrator, a board vendor, the maker of a sensor. The usual way to put such
+a part behind a path is a resource manager, and a resource manager that
+wraps somebody else's parser inherits that parser's bugs:
+
+- When the parser loops in a single-threaded resource manager, every client
+  of the device waits with it.
+- Ending the process frees them, but it also invalidates every descriptor
+  they hold, so each client needs its own recovery code.
+- The part runs with the resource manager's privileges. Abilities and a
+  security policy can narrow the whole process, not one library inside it.
+- A fix is a new native binary per architecture, and a restart.
+
+QNX already keeps one process from damaging another. That protects the rest
+of the system from the device; it does not keep the device itself available.
+
+This project moves the vendor's part out of native code. `wasmrm` is a QNX
+resource manager whose device logic is a WebAssembly module:
+
+| | Native part inside the resource manager | The same part as a `.wasm` guest of `wasmrm` |
+| --- | --- | --- |
+| The part never returns | Clients stay blocked until someone ends the process | The call ends at its deadline, the client gets `ETIMEDOUT` (ahead-of-time compiled guests need the stop checks, see [Limitations](#limitations)) |
+| The part faults | The process dies and open descriptors go with it | The client gets `EIO`, a fresh instance takes over, descriptors stay valid |
+| What the part can reach | Whatever the process can | Its own memory, the bytes of the request and the WASI calls the host grants (no files unless `--dir` is given) |
+| Shipping a fix | New binary per architecture, restart | One file for every architecture, `SIGHUP`, clients stay connected |
+
+To run WebAssembly on QNX at all, the project first ports the
+[WebAssembly Micro Runtime](https://github.com/bytecodealliance/wasm-micro-runtime)
+(WAMR 2.4.6) to QNX OS 8.0. When I looked through the ports in
+[qnx-ports/build-files](https://github.com/qnx-ports/build-files) (December
+2026) I did not find a WebAssembly runtime.
 
 - **Port:** `iwasm` runs WASI modules on QNX 8.0 x86_64 and aarch64le
   targets, with the interpreter and as ahead-of-time compiled native code.
   Of the 72 tests in the official WASI test suite, 3 are skipped by the
   upstream expectations for WAMR and 66 of the other 69 pass on each target.
   WASI threads work.
-- **wasmrm:** a guest that crashes or never returns is contained and
-  restarted, the device path stays up, and the guest can be replaced while
-  clients have the device open. 52 checks run on the target.
+- **wasmrm:** the timeout, fault and update rows above, checked on both
+  targets by two scripts that run on the target (17 and 52 checks).
 - **Upstream:** not submitted yet. The patch applies unchanged to WAMR `main`
   and builds there; the plan is in [docs/UPSTREAMING.md](docs/UPSTREAMING.md).
 
-Why on QNX. QNX systems are built from processes supplied by different
-parties: an integrator, a board vendor, the maker of a sensor. A resource
-manager is the usual way to put such a part behind a path. WebAssembly lets
-the integrator accept that part as a `.wasm` file instead of native code:
-it has no access to anything it was not handed, the host can put a time
-limit on every call into it, and it can be updated in the field without
-rebuilding the native image. Before starting I looked through the ports in
-[qnx-ports/build-files](https://github.com/qnx-ports/build-files) (December
-2026) and did not find a WebAssembly runtime.
+Why a real-time OS. The time limit rests on QNX scheduling. The thread that
+runs the guest inherits the priority of the client it serves. A timer pulse
+wakes a watchdog thread at a fixed `SCHED_FIFO` priority (64 by default,
+`-p`), which has to be above the clients. Then a spinning guest is stopped
+at its deadline even on one CPU with the client running above the server's
+own priority (the "priority" case in `tests/test_wasmrm.sh`).
 
-Why a real-time OS. The time limit rests on QNX scheduling. A timer pulse
-wakes a watchdog thread that keeps a fixed `SCHED_FIFO` priority above the
-clients, so a spinning guest is stopped at its deadline even on one CPU with
-the client running above the server's own priority (the "priority" case in
-`tests/test_wasmrm.sh`).
+What it costs. The guest is not native code and cannot touch hardware, so
+this is for the logic behind a device (parsing, filtering, conversion), not
+for the code that talks to the chip. A guest that is restarted after a fault
+starts with empty state. A wrong write that stays inside the guest's own
+memory is not caught; it can only corrupt the guest.
 
-Demo video (under three minutes): https://youtu.be/DqOKZaVoMO0
+Demo video (under three minutes): https://youtu.be/IP0tRE62Klc
 
 ## What it looks like
 
-`wasmrm` registers a path like any resource manager and forwards `read` and
-`write` to a WebAssembly guest. The session below is from a QNX 8.0 target.
-The guest is `stats.wasm`, about 90 lines of C (`resmgr/guest/stats.c`).
+The session below is from a QNX 8.0 target. The guest is the parser a GPS
+receiver's vendor might ship: clients write NMEA sentences to
+`/dev/wasm/gps` and read back the last position fix. Version 1
+(`resmgr/guest/gps_v1.c`) has two bugs of the kind such a parser really has.
+
+One client opens the device and keeps it open for the whole session:
 
 ```
-# cp stats.wasm dev.wasm
-# ./wasmrm -t 200 /dev/wasm/stats dev.wasm &
-wasmrm: loaded dev.wasm (136275 bytes, bytecode), I/O buffer 4096 bytes
-wasmrm: serving /dev/wasm/stats (pid 107380759), deadline 200 ms per guest call
-# echo "21.5 22.1 23.4" > /dev/wasm/stats
-# cat /dev/wasm/stats
-count=3 min=21.50 max=23.40 mean=22.333
+# cp gps_v1.wasm gps.wasm
+# ./wasmrm -t 200 /dev/wasm/gps gps.wasm &
+wasmrm: loaded gps.wasm (107601 bytes, bytecode), I/O buffer 4096 bytes
+wasmrm: serving /dev/wasm/gps (pid 155131925), deadline 200 ms per guest call
+# exec 3>/dev/wasm/gps
+# echo '$GPGGA,123519,3513.992,N,12904.866,E,1,08,0.9,12.3,M,,M,,*60' >&3; cat /dev/wasm/gps
+fix=1 lat=35.23320 lon=129.08110 sats=8 sentences=1
 ```
 
-The guest writes through a wild pointer. The client gets `EIO`, the guest is
-restarted, the path and every open file descriptor stay valid. (The write
-goes through `cat` because the shell's `echo` does not print the error.)
+Line noise puts a letter into a number. The parser loops for ever on it. A
+QNX timer sends a pulse to a watchdog thread, the guest is stopped and the
+client gets `ETIMEDOUT`. (The write goes through `cat` because the shell's
+`echo` does not print the error.)
 
 ```
-# echo crash | cat > /dev/wasm/stats
-wasmrm: guest trapped in rm_write(): Exception: out of bounds memory access
-wasmrm: guest restarted (fault #1), device stays up
-cat: xwrite: Input/output error
-# cat /dev/wasm/stats
-count=0
-```
-
-The guest enters an endless loop. A QNX timer sends a pulse to a watchdog
-thread, the guest is stopped, the client gets `ETIMEDOUT`:
-
-```
-# echo spin | cat > /dev/wasm/stats
+# echo '$GPGGA,123520,35x3.992,N,12904.866,E,1,08,0.9,12.3,M,,M,,*23' | cat >&3
 wasmrm: guest missed the 200 ms deadline in rm_write(), stopped
-wasmrm: guest restarted (fault #2), device stays up
+wasmrm: guest restarted (fault #1), device stays up
 cat: xwrite: Connection timed out
-# echo 5 > /dev/wasm/stats; cat /dev/wasm/stats
-count=1 min=5.00 max=5.00 mean=5.000
 ```
 
-The logic is replaced while the device stays registered:
+A corrupt satellite count, which the parser uses as an array index. The
+write lands outside the guest's memory, the runtime traps it, the client
+gets `EIO`. The next sentence on the same descriptor is parsed as usual:
 
 ```
-# cp stats_v2.wasm dev.wasm
-# slay -s SIGHUP wasmrm
-wasmrm: loaded dev.wasm (136348 bytes, bytecode), I/O buffer 4096 bytes
-# echo "1 2 3 4" > /dev/wasm/stats
-# cat /dev/wasm/stats
-v2 count=4 min=1.00 max=4.00 mean=2.500 stddev=1.118 last=4.00
+# echo '$GPGGA,123521,3513.992,N,12904.866,E,1,9999999,0.9,12.3,M,,M,,*5A' | cat >&3
+wasmrm: guest trapped in rm_write(): Exception: out of bounds memory access
+wasmrm: guest restarted (fault #2), device stays up
+cat: xwrite: Input/output error
+# echo '$GPGGA,123522,3514.010,N,12904.901,E,1,09,0.8,14.1,M,,M,,*68' >&3; cat /dev/wasm/gps
+fix=1 lat=35.23350 lon=129.08168 sats=9 sentences=1
 ```
 
-The host's view is a second path, readable with `cat`:
+The vendor ships a fix (`resmgr/guest/gps_v2.c`). It is one file, the same
+for x86_64 and aarch64le, and it goes into the running device:
 
 ```
-# cat /dev/wasm/stats.info
-module     dev.wasm (bytecode, 136348 bytes)
+# cp gps_v2.wasm gps.wasm; slay -s SIGHUP wasmrm
+wasmrm: loaded gps.wasm (108254 bytes, bytecode), I/O buffer 4096 bytes
+# echo '$GPGGA,123520,35x3.992,N,12904.866,E,1,08,0.9,12.3,M,,M,,*23' | cat >&3
+cat: xwrite: Invalid argument
+# echo '$GPGGA,123522,3514.010,N,12904.901,E,1,09,0.8,14.1,M,,M,,*68' >&3; cat /dev/wasm/gps
+v2 fix=1 lat=35.23350 lon=129.08168 alt=14.1 sats=9 sentences=1 rejected=1
+```
+
+The descriptor opened with `exec 3>` at the top was never reopened and the server
+process is still the one started at the top. Its view of what happened is a
+second path, readable with `cat`:
+
+```
+# cat /dev/wasm/gps.info
+module     gps.wasm (bytecode, 108254 bytes)
 state      running
 buffer     4096 bytes
 deadline   200 ms
-calls      13
+calls      12
 traps      1
 timeouts   1
 instances  4
 loads      2
-last_fault rm_write: no return within 200 ms
+last_fault rm_write: Exception: out of bounds memory access
 ```
+
+`sh test_gps.sh` runs this scenario as 17 checks on the target.
 
 A guest does not have to be C. `resmgr/guest-rust` is a `no_std` Rust guest,
 5 KB, with no imports at all:
@@ -118,7 +152,7 @@ by step: [docs/CODELAB.md](docs/CODELAB.md).
 
 ## Status
 
-Rows 3 to 7 were run on the target named in row 2.
+Rows 3 to 8 were run on the target named in row 2.
 
 | | x86_64 | aarch64le |
 | --- | --- | --- |
@@ -128,7 +162,8 @@ Rows 3 to 7 were run on the target named in row 2.
 | WASI test suite, AOT | 66 of 69 pass | 66 of 69 pass |
 | Memory and stack overflow traps (signal based) | work | work |
 | WASI threads (`examples/threads`) | work, interpreter and AOT | work, interpreter and AOT |
-| `wasmrm` test script (`tests/test_wasmrm.sh`) | 52 of 52 pass | 52 of 52 pass |
+| `wasmrm`, GPS parser scenario (`tests/test_gps.sh`) | 17 of 17 pass | 17 of 17 pass |
+| `wasmrm`, general cases (`tests/test_wasmrm.sh`) | 52 of 52 pass | 52 of 52 pass |
 
 The same three tests fail on both architectures. They check nanosecond file
 timestamps; see [Test results](#test-results). I had no physical board, so
@@ -142,7 +177,7 @@ both targets are QEMU machines.
 | `patches/` | The changes QNX needed in WAMR's shared POSIX code (one patch, about 150 added lines) |
 | `resmgr/` | `wasmrm`, the resource manager host, and example guests in C and Rust |
 | `examples/` | Small WASI programs: hello, sandbox escape attempts, traps, threads |
-| `tests/` | Runner for the official WASI test suite over ssh, the `wasmrm` test script, result files, and the native probes used to pin down QNX behaviour |
+| `tests/` | Runner for the official WASI test suite over ssh, the two `wasmrm` test scripts, result files, and the native probes used to pin down QNX behaviour |
 | `scripts/` | Build, QEMU and test helpers |
 | `docs/` | [Porting notes](docs/PORTING_NOTES.md), [wasmrm design](docs/RESMGR.md), [codelab](docs/CODELAB.md), [how to run the tests](docs/TESTING.md), [upstreaming plan](docs/UPSTREAMING.md) |
 | `prebuilt/` | The example `.wasm` modules, and `.aot` builds of five of them (hello, oob, recurse, stats, threads) for both architectures, so everything on this page runs without installing wasi-sdk, Rust or wamrc |
@@ -191,7 +226,7 @@ modules to it. With `scripts/run-qemu.sh`, ssh listens on port 2222 (user
 ```sh
 ssh -p 2222 root@localhost "mkdir -p /data/demo/sandbox && echo hi > /data/demo/sandbox/note.txt"
 scp -O -P 2222 build/x86_64/iwasm build/x86_64/wasmrm prebuilt/*.wasm \
-    prebuilt/x86_64/*.aot tests/test_wasmrm.sh root@localhost:/data/demo/
+    prebuilt/x86_64/*.aot tests/*.sh root@localhost:/data/demo/
 ```
 
 For an aarch64le target use `build/aarch64le` and `prebuilt/aarch64le`.
@@ -254,13 +289,21 @@ threads=4 mutex_sum=400000 atomic_sum=400000 join_values=60
 
 ### wasmrm
 
-The session at the top of this page can be typed in as it is. The test
-script checks the same behaviour without a person watching. It uses its own
-path, `/dev/wasm/t_stats`, and stops only the servers it started; the
-`slay` is there to end the one from your own session first.
+The session at the top of this page can be typed in as it is. Two test
+scripts check the behaviour without a person watching. They use their own
+paths (`/dev/wasm/t_gps`, `/dev/wasm/t_stats`) and stop only the servers
+they started; the `slay` is there to end the one from your own session
+first. `test_gps.sh` is the GPS scenario from the top of this page;
+`test_wasmrm.sh` covers the general cases with a small statistics guest
+(`resmgr/guest/stats.c`).
 
 ```
-# slay wasmrm
+# exec 3>&-; slay wasmrm
+# sh test_gps.sh
+ok 1 - v1: a valid sentence gives a fix
+ok 2 - v1: a letter in a number hangs the parser; the client gets ETIMEDOUT
+...
+# pass 17, fail 0
 # sh test_wasmrm.sh
 ok 1 - bytecode: /dev/wasm/t_stats is a character device
 ok 2 - bytecode: /dev/wasm/t_stats.info exists
@@ -269,8 +312,8 @@ ok 3 - bytecode: empty device reads count=0
 # pass 52, fail 0
 ```
 
-It also covers what the session does not show: a descriptor held open across
-a restart, a rejected reload, the same cases against the AOT build of the
+`test_wasmrm.sh` also covers what the session does not show: a rejected
+reload, the same cases against the AOT build of the
 guest, and the deadline with the server bound to one CPU and the client at a
 higher priority. Without `stats.aot` and `crc32.wasm` in the directory it
 runs 29 checks instead of 52.
@@ -298,7 +341,7 @@ result from a plain C program without WAMR, on both `/data` (qnx6) and
 `/dev/shmem`, so I left the runtime alone and list them here as known
 differences.
 
-Per-test results and the output of the `wasmrm` test script for both
+Per-test results and the output of both `wasmrm` test scripts for both
 architectures are in `tests/results/`. That directory also has a regression
 run of the patched tree built for Linux, which is the check that the patch
 leaves other platforms unchanged. How to reproduce: [docs/TESTING.md](docs/TESTING.md).

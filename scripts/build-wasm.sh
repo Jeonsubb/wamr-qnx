@@ -23,7 +23,7 @@ done
 # because that is what makes wamrc emit the stop checks the wasmrm deadline
 # relies on when the module is compiled ahead of time. The guests do not
 # start threads.
-for src in hello_dev stats stats_v2; do
+for src in hello_dev stats stats_v2 gps_v1 gps_v2; do
     "$CC" --target=wasm32-wasip1-threads -pthread -O2 -Wall \
         -mexec-model=reactor -Wl,--max-memory=4194304 \
         -o "$OUT/$src.wasm" "$HERE/resmgr/guest/$src.c"

@@ -96,7 +96,14 @@ does not change behaviour on other platforms.
 
 ## 6. wasmrm
 
-`tests/test_wasmrm.sh` runs on the target itself. Copy it next to the
+Two scripts run on the target itself. `tests/test_gps.sh` is the scenario
+from the top of the README as 17 checks: one client keeps the device open
+while the vendor's parser (`gps_v1.wasm`) hangs on one malformed sentence,
+faults on another and is replaced by the fixed version (`gps_v2.wasm`). It
+needs `wasmrm` and those two modules next to it and ends with
+`# pass 17, fail 0`.
+
+`tests/test_wasmrm.sh` covers the general cases. Copy it next to the
 binaries and modules, plus the AOT build of the example guest
 (`prebuilt/<arch>/stats.aot`, made with
 `wamrc --target=x86_64 --cpu=x86-64-v2 --enable-multi-thread`):

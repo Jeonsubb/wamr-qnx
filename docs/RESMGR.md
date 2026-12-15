@@ -18,10 +18,18 @@ its clients, and clients lose their file descriptors when it is restarted.
   stdout and stderr, where its `printf` output lands as a debug log. Its
   stdin is `/dev/null`.
 
+The README shows this with a concrete case: a GPS receiver vendor's NMEA
+parser with two bugs (`resmgr/guest/gps_v1.c`), a client that keeps the
+device open through both, and the vendor's fix (`resmgr/guest/gps_v2.c`)
+loaded into the running device. `tests/test_gps.sh` is that case as a test.
+
 What that buys:
 
 - A fault in the guest is a trap, not a crash. The host answers the client
-  with `EIO`, discards the instance and starts a new one.
+  with `EIO`, discards the instance and starts a new one. (A fault here means
+  an access outside the guest's memory, a stack overflow or an explicit
+  trap. A wrong write that stays inside the guest's memory corrupts only the
+  guest and is not noticed.)
 - A guest call has a deadline. A guest that does not return is stopped and
   the client gets `ETIMEDOUT`.
 - In both cases the pathname stays registered and open file descriptors keep
