@@ -527,9 +527,10 @@ not, each explained with symptom, cause and fix in
 - The LLVM JIT and Fast JIT are off. AOT covers the native code path.
 - `wasmrm` serves one device per process on a single request thread and
   implements `read` and `write` only. While a guest is spinning, other
-  clients wait until the deadline ends the call. It logs to stderr, runs as
-  root and creates the device with mode 0666; it is a demonstration of the
-  mechanism and has not been hardened for production.
+  clients wait until the deadline ends the call. It logs to stderr and runs
+  as root; the device's permissions and owner are set with `-m` and `-u`
+  (default 0666, root). It is a demonstration of the mechanism and has not
+  been hardened for production.
 - The deadline stops interpreted guests, and AOT guests that were built as
   described in [docs/RESMGR.md](docs/RESMGR.md). If a guest cannot be
   stopped (AOT code without the checks, or a blocking host call), `wasmrm`
