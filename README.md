@@ -1,6 +1,48 @@
-# wamr-qnx: WebAssembly on QNX 8.0
+# wamr-qnx
 
-**A vendor's parser bug should not take the device down.**
+**WebAssembly on QNX 8.0, and a resource manager whose device logic is a `.wasm` module.**
+
+A vendor's parser bug should not take the device down.
+
+![The same GPS parser as native code and as a wasm guest, each watched by a client that opened its device once](docs/img/side-by-side.gif)
+
+<sub>A QNX 8.0 target. The same GPS parser runs twice: as native code in an
+ordinary resource manager (upper row) and as a `.wasm` guest of `wasmrm`
+(lower row). Each row is a client that opened its device once and keeps
+reading. The recording is from the [demo video](https://youtu.be/drPSMZWI5AM),
+sped up.</sub>
+
+[Demo video](https://youtu.be/drPSMZWI5AM) ·
+[Codelab](docs/CODELAB.md) ·
+[wasmrm design](docs/RESMGR.md) ·
+[Porting notes](docs/PORTING_NOTES.md) ·
+[Running the tests](docs/TESTING.md)
+
+| | |
+| --- | --- |
+| Targets | QNX OS 8.0 on x86_64 and aarch64le (QEMU machines) |
+| Runtime | [WAMR](https://github.com/bytecodealliance/wasm-micro-runtime) 2.4.6, interpreter and ahead-of-time compiled code |
+| WASI test suite | 66 of 69 pass on each target, in both modes |
+| `wasmrm` checks | 22 of 22 and 52 of 52 on each target |
+| Guests | C and Rust examples, prebuilt in `prebuilt/` |
+| License | Apache-2.0 WITH LLVM-exception |
+
+## Contents
+
+- [The problem](#the-problem)
+- [What wasmrm changes](#what-wasmrm-changes)
+- [What is in this project](#what-is-in-this-project)
+- [What it looks like](#what-it-looks-like)
+- [Status](#status)
+- [Repository layout](#repository-layout)
+- [Build](#build)
+- [Run](#run)
+- [Test results](#test-results)
+- [What QNX needed](#what-qnx-needed)
+- [Limitations](#limitations)
+- [License](#license)
+
+## The problem
 
 A QNX system is put together from parts written by different parties: the
 integrator, a board vendor, the maker of a sensor. The usual way to put such
@@ -18,6 +60,8 @@ wraps somebody else's parser inherits that parser's bugs:
 QNX already keeps one process from damaging another. That protects the rest
 of the system from the device; it does not keep the device itself available.
 
+## What wasmrm changes
+
 This project moves the vendor's part out of native code. `wasmrm` is a QNX
 resource manager whose device logic is a WebAssembly module:
 
@@ -29,47 +73,53 @@ resource manager whose device logic is a WebAssembly module:
 | What the part can reach | Whatever the process can | Its own memory, the bytes of the request and the WASI calls the host grants (no files unless `--dir` is given) |
 | Shipping a fix | New binary per architecture, restart | One file for every architecture, `SIGHUP`, clients stay connected, state is carried over |
 
+### Why a real-time OS
+
+The time limit rests on QNX scheduling. The thread that runs the guest
+inherits the priority of the client it serves. A timer pulse wakes a
+watchdog thread at a fixed `SCHED_FIFO` priority (64 by default, `-p`),
+which has to be above the clients. Then a spinning guest is stopped at its
+deadline even on one CPU with the client running above the server's own
+priority (the "priority" case in `tests/test_wasmrm.sh`).
+
+### What it costs
+
+- The guest is not native code and cannot touch hardware, so this is for
+  the logic behind a device (parsing, filtering, conversion), not for the
+  code that talks to the chip.
+- State survives a restart only if the guest declares it (one plain data
+  object, `RM_STATE` in `resmgr/guest/wasm_resmgr.h`).
+- A wrong write that stays inside the guest's own memory is not caught; it
+  can only corrupt the guest. In case the saved state itself is what makes
+  the guest fault, it is dropped after three faults in a row (which also
+  drops a good state after three bad inputs in a row with no successful
+  call in between).
+
+## What is in this project
+
 To run WebAssembly on QNX at all, the project first ports the
 [WebAssembly Micro Runtime](https://github.com/bytecodealliance/wasm-micro-runtime)
 (WAMR 2.4.6) to QNX OS 8.0. When I looked through the ports in
 [qnx-ports/build-files](https://github.com/qnx-ports/build-files) (December
-2026) I did not find a WebAssembly runtime. I am not the only one porting
-WAMR: a pull request by another contributor that adds a QNX platform is open
-upstream ([#5200](https://github.com/bytecodealliance/wasm-micro-runtime/pull/5200)).
-This port was written independently of it; what this project adds is the
-resource manager on top, runs on aarch64le as well as x86_64, and the WASI
-test suite results.
+2026) I did not find a WebAssembly runtime.
 
-- **Port:** `iwasm` runs WASI modules on QNX 8.0 x86_64 and aarch64le
+- **Port.** `iwasm` runs WASI modules on QNX 8.0 x86_64 and aarch64le
   targets, with the interpreter and as ahead-of-time compiled native code.
   Of the 72 tests in the official WASI test suite, 3 are skipped by the
   upstream expectations for WAMR and 66 of the other 69 pass on each target.
   WASI threads work.
-- **wasmrm:** the timeout, fault, state and update rows above, checked on
-  both targets by two scripts that run on the target (22 and 52 checks).
-- **Upstream:** I have not opened a pull request, because #5200 already
-  proposes the platform and a second one for the same files would only cost
-  the maintainers time. [docs/UPSTREAMING.md](docs/UPSTREAMING.md) lists what
-  this port does differently and how I plan to offer those parts.
-
-Why a real-time OS. The time limit rests on QNX scheduling. The thread that
-runs the guest inherits the priority of the client it serves. A timer pulse
-wakes a watchdog thread at a fixed `SCHED_FIFO` priority (64 by default,
-`-p`), which has to be above the clients. Then a spinning guest is stopped
-at its deadline even on one CPU with the client running above the server's
-own priority (the "priority" case in `tests/test_wasmrm.sh`).
-
-What it costs. The guest is not native code and cannot touch hardware, so
-this is for the logic behind a device (parsing, filtering, conversion), not
-for the code that talks to the chip. State survives a restart only if the
-guest declares it (one plain data object, `RM_STATE` in
-`resmgr/guest/wasm_resmgr.h`). A wrong write that stays inside the guest's
-own memory is not caught; it can only corrupt the guest, and in case the
-saved state itself is what makes the guest fault, it is dropped after three
-faults in a row (which also drops a good state after three bad inputs in a
-row with no successful call in between).
-
-Demo video (under three minutes): https://youtu.be/drPSMZWI5AM
+- **wasmrm.** The timeout, fault, state and update rows of the table above,
+  checked on both targets by two scripts that run on the target (22 and 52
+  checks).
+- **Upstream.** I am not the only one porting WAMR: a pull request by
+  another contributor that adds a QNX platform is open upstream
+  ([#5200](https://github.com/bytecodealliance/wasm-micro-runtime/pull/5200)).
+  This port was written independently of it. I have not opened a second
+  pull request for the same files; [docs/UPSTREAMING.md](docs/UPSTREAMING.md)
+  lists what this port does differently and how I plan to offer those
+  parts. What this project has beyond that pull request: the resource
+  manager, runs on aarch64le as well as x86_64, and the WASI test suite
+  results.
 
 ## What it looks like
 
@@ -78,7 +128,9 @@ receiver's vendor might ship: clients write NMEA sentences to
 `/dev/wasm/gps` and read back the last position fix. Version 1
 (`resmgr/guest/gps_v1.c`) has two bugs of the kind such a parser really has.
 
-One client opens the device and keeps it open for the whole session:
+One client opens the device and keeps it open for the whole session.
+
+**1. A valid sentence**
 
 ```
 # cp gps_v1.wasm gps.wasm
@@ -89,6 +141,8 @@ wasmrm: serving /dev/wasm/gps (pid 162914325), deadline 200 ms per guest call
 # echo '$GPGGA,123519,3513.992,N,12904.866,E,1,08,0.9,12.3,M,,M,,*60' >&3; cat /dev/wasm/gps
 fix=1 lat=35.23320 lon=129.08110 sats=8 sentences=1
 ```
+
+**2. The parser loops**
 
 Line noise puts a letter into a number. The parser loops for ever on it. A
 QNX timer sends a pulse to a watchdog thread, the guest is stopped and the
@@ -106,6 +160,8 @@ cat: xwrite: Connection timed out
 fix=1 lat=35.23320 lon=129.08110 sats=8 sentences=1
 ```
 
+**3. The parser writes through a bad index**
+
 A corrupt satellite count, which the parser uses as an array index. The
 write lands outside the guest's memory, the runtime traps it, the client
 gets `EIO`. The next sentence on the same descriptor is parsed as usual:
@@ -119,6 +175,8 @@ cat: xwrite: Input/output error
 # echo '$GPGGA,123522,3514.010,N,12904.901,E,1,09,0.8,14.1,M,,M,,*68' >&3; cat /dev/wasm/gps
 fix=1 lat=35.23350 lon=129.08168 sats=9 sentences=2
 ```
+
+**4. The fix goes in while the device is in use**
 
 The vendor ships a fix (`resmgr/guest/gps_v2.c`). It is one file, the same
 for x86_64 and aarch64le, and it goes into the running device. Version 2
@@ -135,9 +193,11 @@ cat: xwrite: Invalid argument
 v2 fix=1 lat=35.23350 lon=129.08168 alt=14.1 sats=9 sentences=3 rejected=1
 ```
 
-The descriptor opened with `exec 3>` at the top was never reopened and the server
-process is still the one started at the top. Its view of what happened is a
-second path, readable with `cat`:
+**5. What the server saw**
+
+The descriptor opened with `exec 3>` at the top was never reopened and the
+server process is still the one started at the top. Its view of what
+happened is a second path, readable with `cat`:
 
 ```
 # cat /dev/wasm/gps.info
@@ -158,7 +218,8 @@ last_fault rm_write: Exception: out of bounds memory access
 
 ### Side by side with native code
 
-The left column of the table at the top can be run too. `nativerm`
+The left column of the table in [What wasmrm changes](#what-wasmrm-changes)
+can be run too. `nativerm`
 (`resmgr/native/nativerm.c`) is an ordinary single-threaded resource manager
 with the same version 1 parser compiled into it as native code. `devmon`
 (`tools/devmon.c`) plays the client: it opens each device once, keeps
@@ -183,8 +244,10 @@ The native server is inside the parser's loop, and its client waits with
 it. After `slay -9 nativerm` and a restart the row reads
 `DEAD FD: Bad file descriptor`: the new server is up, but this client's
 descriptor belonged to the old one. The `wasmrm` row stays `UP` through the
-loop, the bad index and the update to version 2. This is the first scene of
-the video.
+loop, the bad index and the update to version 2. This is the recording at
+the top of this page and the first scene of the video.
+
+### A guest in Rust
 
 A guest does not have to be C. `resmgr/guest-rust` is a `no_std` Rust guest,
 5 KB, with no imports at all:
@@ -259,10 +322,12 @@ sh scripts/build.sh x86_64        # or: sh scripts/build.sh aarch64le
 ```
 
 The script fetches WAMR at tag `WAMR-2.4.6`, copies `port/` into it, applies
-`patches/` and builds two programs into `build/<arch>/`:
+`patches/` and builds these programs into `build/<arch>/`:
 
 - `iwasm`, the command line runtime
 - `wasmrm`, the resource manager host
+- `nativerm` and `devmon`, the native comparison case and the client
+  monitor for the [side by side demo](#side-by-side-with-native-code)
 
 To use an existing WAMR checkout, set `WAMR_DIR`. Extra CMake options for
 iwasm go in `IWASM_CMAKE_ARGS`. The WAMR build downloads the simde headers
@@ -342,11 +407,12 @@ threads=4 mutex_sum=400000 atomic_sum=400000 join_values=60
 
 ### wasmrm
 
-The session at the top of this page can be typed in as it is. Two test
+The session in [What it looks like](#what-it-looks-like) can be typed in as
+it is. Two test
 scripts check the behaviour without a person watching. They use their own
 paths (`/dev/wasm/t_gps`, `/dev/wasm/t_stats`) and stop only the servers
 they started; the `slay` is there to end the one from your own session
-first. `test_gps.sh` is the GPS scenario from the top of this page;
+first. `test_gps.sh` is that GPS scenario;
 `test_wasmrm.sh` covers the general cases with a small statistics guest
 (`resmgr/guest/stats.c`).
 
