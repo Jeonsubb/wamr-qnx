@@ -1,0 +1,261 @@
+diff --git a/core/shared/platform/common/posix/posix_file.c b/core/shared/platform/common/posix/posix_file.c
+index d90f38e..1b92d47 100644
+--- a/core/shared/platform/common/posix/posix_file.c
++++ b/core/shared/platform/common/posix/posix_file.c
+@@ -7,7 +7,8 @@
+ #include "libc_errno.h"
+ #include <unistd.h>
+ 
+-#if !defined(__APPLE__) && !defined(ESP_PLATFORM)
++/* QNX 8.0 libc has readv()/writev() but no preadv()/pwritev() */
++#if !defined(__APPLE__) && !defined(ESP_PLATFORM) && !defined(__QNX__)
+ #define CONFIG_HAS_PWRITEV 1
+ #define CONFIG_HAS_PREADV 1
+ #else
+@@ -58,6 +59,96 @@
+ #define STDIN_FILENO 0
+ #endif
+ 
++#if defined(__QNX__)
++/*
++ * QNX's struct dirent has no d_type. A directory stream can instead be asked
++ * to attach the stat data of each entry to the dirent itself
++ * (dircntl(D_FLAG_STAT)), which the filesystem resource manager fills in the
++ * same message as the name, so no extra round trip per entry is needed.
++ * Resource managers are allowed to ignore the request, so fall back to
++ * fstatat() when the extra block is missing.
++ */
++static void
++qnx_dir_request_stat(DIR *dir_stream)
++{
++    int flags = dircntl(dir_stream, D_GETFLAG);
++    if (flags != -1)
++        (void)dircntl(dir_stream, D_SETFLAG, flags | D_FLAG_STAT);
++}
++
++static __wasi_filetype_t
++qnx_mode_to_filetype(mode_t mode)
++{
++    if (S_ISBLK(mode))
++        return __WASI_FILETYPE_BLOCK_DEVICE;
++    if (S_ISCHR(mode))
++        return __WASI_FILETYPE_CHARACTER_DEVICE;
++    if (S_ISDIR(mode))
++        return __WASI_FILETYPE_DIRECTORY;
++    if (S_ISFIFO(mode))
++        return __WASI_FILETYPE_SOCKET_STREAM;
++    if (S_ISLNK(mode))
++        return __WASI_FILETYPE_SYMBOLIC_LINK;
++    if (S_ISREG(mode))
++        return __WASI_FILETYPE_REGULAR_FILE;
++    if (S_ISSOCK(mode))
++        return __WASI_FILETYPE_SOCKET_STREAM;
++    return __WASI_FILETYPE_UNKNOWN;
++}
++
++static __wasi_filetype_t
++qnx_dirent_filetype(DIR *dir_stream, struct dirent *dent)
++{
++    struct dirent_extra *extra;
++    struct stat st;
++
++    for (extra = _DEXTRA_FIRST(dent); _DEXTRA_VALID(extra, dent);
++         extra = _DEXTRA_NEXT(extra)) {
++        /* _DTYPE_LSTAT describes the entry itself, _DTYPE_STAT the target
++           of a symlink; readdir() must report the entry itself. */
++        if (extra->d_type == _DTYPE_LSTAT) {
++            struct dirent_extra_stat *extra_stat =
++                (struct dirent_extra_stat *)extra;
++            return qnx_mode_to_filetype(extra_stat->d_stat.st_mode);
++        }
++    }
++
++    if (fstatat(dirfd(dir_stream), dent->d_name, &st, AT_SYMLINK_NOFOLLOW)
++        == 0)
++        return qnx_mode_to_filetype(st.st_mode);
++
++    return __WASI_FILETYPE_UNKNOWN;
++}
++
++/*
++ * Creating "name/" where "name" does not exist fails with ENOTDIR on QNX.
++ * POSIX hosts supported by WAMR (and the WASI test suite) report ENOENT, so
++ * report the same thing to the guest.
++ */
++static int
++qnx_fix_trailing_slash_errno(int handle, const char *path, int err)
++{
++    char buf[PATH_MAX];
++    struct stat st;
++    size_t len = strlen(path);
++
++    if (err != ENOTDIR || len == 0 || path[len - 1] != '/' || len >= sizeof(buf))
++        return err;
++
++    memcpy(buf, path, len);
++    while (len > 0 && buf[len - 1] == '/')
++        len--;
++    if (len == 0)
++        return err;
++    buf[len] = '\0';
++
++    if (fstatat(handle, buf, &st, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT)
++        return ENOENT;
++
++    return err;
++}
++#endif /* end of __QNX__ */
++
+ #ifndef STDOUT_FILENO
+ #define STDOUT_FILENO 1
+ #endif
+@@ -696,6 +787,12 @@ os_linkat(os_file_handle from_handle, const char *from_path,
+         from_handle, from_path, to_handle, to_path,
+         (lookup_flags & __WASI_LOOKUP_SYMLINK_FOLLOW) ? AT_SYMLINK_FOLLOW : 0);
+ 
++#if defined(__QNX__)
++    if (ret < 0)
++        return convert_errno(
++            qnx_fix_trailing_slash_errno(to_handle, to_path, errno));
++#endif
++
+     if (ret < 0)
+         return convert_errno(errno);
+ 
+@@ -707,6 +804,12 @@ os_symlinkat(const char *old_path, os_file_handle handle, const char *new_path)
+ {
+     int ret = symlinkat(old_path, handle, new_path);
+ 
++#if defined(__QNX__)
++    if (ret < 0)
++        return convert_errno(
++            qnx_fix_trailing_slash_errno(handle, new_path, errno));
++#endif
++
+     if (ret < 0)
+         return convert_errno(errno);
+ 
+@@ -914,6 +1017,10 @@ os_fdopendir(os_file_handle handle, os_dir_stream *dir_stream)
+     if (*dir_stream == NULL)
+         return convert_errno(errno);
+ 
++#if defined(__QNX__)
++    qnx_dir_request_stat(*dir_stream);
++#endif
++
+     return __WASI_ESUCCESS;
+ }
+ 
+@@ -962,6 +1069,9 @@ os_readdir(os_dir_stream dir_stream, __wasi_dirent_t *entry,
+     entry->d_ino = 0;
+ #endif
+ 
++#if defined(__QNX__)
++    entry->d_type = qnx_dirent_filetype(dir_stream, dent);
++#else
+     switch (dent->d_type) {
+         case DT_BLK:
+             entry->d_type = __WASI_FILETYPE_BLOCK_DEVICE;
+@@ -991,6 +1101,7 @@ os_readdir(os_dir_stream dir_stream, __wasi_dirent_t *entry,
+             entry->d_type = __WASI_FILETYPE_UNKNOWN;
+             break;
+     }
++#endif /* end of __QNX__ */
+ 
+     return __WASI_ESUCCESS;
+ }
+diff --git a/core/shared/platform/common/posix/posix_memmap.c b/core/shared/platform/common/posix/posix_memmap.c
+index d5cad88..f954213 100644
+--- a/core/shared/platform/common/posix/posix_memmap.c
++++ b/core/shared/platform/common/posix/posix_memmap.c
+@@ -83,7 +83,7 @@ os_mmap(void *hint, size_t size, int prot, int flags, os_file_handle file)
+         map_prot |= PROT_EXEC;
+ 
+ #if defined(BUILD_TARGET_X86_64) || defined(BUILD_TARGET_AMD_64)
+-#ifndef __APPLE__
++#if !defined(__APPLE__) && defined(MAP_32BIT)
+     if (flags & MMAP_MAP_32BIT)
+         map_flags |= MAP_32BIT;
+ #endif
+@@ -92,10 +92,17 @@ os_mmap(void *hint, size_t size, int prot, int flags, os_file_handle file)
+     if (flags & MMAP_MAP_FIXED)
+         map_flags |= MAP_FIXED;
+ 
+-#if defined(BUILD_TARGET_RISCV64_LP64D) || defined(BUILD_TARGET_RISCV64_LP64)
++#if defined(BUILD_TARGET_RISCV64_LP64D) || defined(BUILD_TARGET_RISCV64_LP64) \
++    || (defined(__QNX__)                                                      \
++        && (defined(BUILD_TARGET_X86_64) || defined(BUILD_TARGET_AMD_64)))
+     /* As AOT relocation in RISCV64 may require that the code/data mapped
+      * is in range 0 to 2GB, we try to map the memory with hint address
+      * (mmap's first argument) to meet the requirement.
++     *
++     * QNX x86_64 needs the same treatment: it has no MAP_32BIT and places
++     * anonymous mappings far above 4GB, so R_X86_64_32/32S relocations of an
++     * AOT module would not fit. A hint below 2GB is honoured when the range
++     * is free.
+      */
+     if (!hint && !(flags & MMAP_MAP_FIXED) && (flags & MMAP_MAP_32BIT)) {
+         uint8 *stack_addr = (uint8 *)&map_prot;
+@@ -136,7 +143,8 @@ os_mmap(void *hint, size_t size, int prot, int flags, os_file_handle file)
+             hint_addr += BH_MB;
+         }
+     }
+-#endif /* end of BUILD_TARGET_RISCV64_LP64D || BUILD_TARGET_RISCV64_LP64 */
++#endif /* end of BUILD_TARGET_RISCV64_LP64D || BUILD_TARGET_RISCV64_LP64 \
++          || (__QNX__ && BUILD_TARGET_X86_64) */
+ 
+     /* memory hasn't been mapped or was mapped failed previously */
+     if (addr == MAP_FAILED) {
+@@ -283,6 +291,13 @@ os_mprotect(void *addr, size_t size, int prot)
+     if (prot & MMAP_PROT_EXEC)
+         map_prot |= PROT_EXEC;
+ 
++#if defined(__QNX__)
++    /* QNX's mprotect() fails for a zero length, Linux returns 0. The runtime
++       commits zero bytes when a module declares an empty linear memory. */
++    if (request_size == 0)
++        return 0;
++#endif
++
+     return mprotect(addr, request_size, map_prot);
+ }
+ 
+diff --git a/core/shared/platform/common/posix/posix_thread.c b/core/shared/platform/common/posix/posix_thread.c
+index 80b7d65..a9f381b 100644
+--- a/core/shared/platform/common/posix/posix_thread.c
++++ b/core/shared/platform/common/posix/posix_thread.c
+@@ -11,6 +11,10 @@
+ #include "platform_api_vmcore.h"
+ #include "platform_api_extension.h"
+ 
++#if defined(__QNX__)
++#include <sys/storage.h>
++#endif
++
+ #if defined(__APPLE__) || defined(__MACH__)
+ #include <TargetConditionals.h>
+ #endif
+@@ -457,6 +461,23 @@ os_thread_get_stack_boundary()
+         addr += guard_size;
+     }
+     (void)stack_size;
++#elif defined(__QNX__)
++    {
++        /* QNX 8.0 has no pthread_getattr_np(). The kernel keeps the stack
++           description of the calling thread in its thread local storage
++           block: __stackaddr is the lowest address of the stack mapping,
++           guard included. */
++        struct _thread_local_storage *tls = __tls();
++        if (tls && tls->__stackaddr && tls->__stacksize) {
++            addr = (uint8 *)tls->__stackaddr;
++            stack_size = (size_t)tls->__stacksize;
++            if (stack_size > max_stack_size)
++                addr = addr + stack_size - max_stack_size;
++            addr += tls->__guardsize;
++        }
++    }
++    (void)self;
++    (void)stack_size;
+ #elif defined(__APPLE__) || defined(__NuttX__) || defined(__RTTHREAD__)
+     if ((addr = (uint8 *)pthread_get_stackaddr_np(self))) {
+         stack_size = pthread_get_stacksize_np(self);

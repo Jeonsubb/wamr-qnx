@@ -1,0 +1,15 @@
+wamr-qnx
+Copyright (C) 2026 Donghun Jeon
+
+This project is a port of the WebAssembly Micro Runtime (WAMR) to QNX OS 8.0.
+WAMR is Copyright (C) 2019 Intel Corporation and the Bytecode Alliance
+contributors, licensed under the Apache License 2.0 with LLVM exception:
+https://github.com/bytecodealliance/wasm-micro-runtime
+
+port/product-mini/platforms/qnx/CMakeLists.txt is derived from WAMR's
+product-mini/platforms/linux/CMakeLists.txt. patches/ modifies WAMR's
+core/shared/platform/common/posix sources. Everything else in this repository
+is new work, released under the same license as WAMR (see LICENSE).
+
+The repository contains no QNX source code, headers or binaries. Building it
+requires your own QNX SDP 8.0 installation and license.
