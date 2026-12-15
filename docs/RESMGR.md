@@ -67,7 +67,7 @@ for drivers that touch hardware.
 ## Usage
 
 ```
-wasmrm [-v] [-t MS] [-p PRIO] [--dir=DIR]... /dev/wasm/NAME MODULE
+wasmrm [-v] [-t MS] [-p PRIO] [-m MODE] [-u UID:GID] [--dir=DIR]... /dev/wasm/NAME MODULE
 ```
 
 | Option | Meaning |
@@ -75,6 +75,8 @@ wasmrm [-v] [-t MS] [-p PRIO] [--dir=DIR]... /dev/wasm/NAME MODULE
 | `MODULE` | A `.wasm` file, or an `.aot` file produced by wamrc |
 | `-t MS` | Deadline for one guest call in milliseconds. Default 1000. `0` turns the deadline off |
 | `-p PRIO` | Priority of the watchdog thread. Default 64. It has to be above the priority of every client, see below |
+| `-m MODE` | Permissions of the device, in octal. Default 0666. The `.info` path stays 0444 |
+| `-u UID:GID` | Owner and group of the device. Default: the user running `wasmrm` |
 | `--dir=DIR` | A directory the guest may open through WASI. May be given up to 8 times. Default: none |
 | `-v` | Print the counters on exit |
 
@@ -345,8 +347,8 @@ failed with `ESRCH` and the paths were gone.
 - Because there is one request thread, an unblock request from a client that
   was hit by a signal is only seen after the current guest call ends.
 - Not hardened: it logs to stderr instead of slogger2, runs as root without
-  dropping abilities after `resmgr_attach`, and creates the device with mode
-  0666.
+  dropping abilities after `resmgr_attach`. The device is created with mode
+  0666 unless `-m` and `-u` say otherwise.
 - State is kept across a guest restart and a reload only for the one object
   a guest declares with `RM_STATE`, and only in the host's memory: it does
   not survive a restart of `wasmrm` itself. A guest that needs that can be
