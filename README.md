@@ -291,11 +291,11 @@ both targets are QEMU machines.
 | `patches/` | The changes QNX needed in WAMR's shared POSIX code (one patch, about 150 added lines) |
 | `resmgr/` | `wasmrm`, the resource manager host, and example guests in C and Rust; `resmgr/native/nativerm.c` is the native comparison case |
 | `tools/` | `devmon`, the client monitor used in the side by side demo |
-| `examples/` | Small WASI programs: hello, sandbox escape attempts, traps, threads |
+| `examples/` | Small WASI programs: hello, sandbox escape attempts, traps, threads, a `--native-lib` library, a socket echo pair |
 | `tests/` | Runner for the official WASI test suite over ssh, the two `wasmrm` test scripts, result files, and the native probes used to pin down QNX behaviour |
 | `scripts/` | Build, QEMU and test helpers |
 | `docs/` | [Porting notes](docs/PORTING_NOTES.md), [wasmrm design](docs/RESMGR.md), [codelab](docs/CODELAB.md), [how to run the tests](docs/TESTING.md), [upstreaming plan](docs/UPSTREAMING.md) |
-| `prebuilt/` | The example `.wasm` modules, and `.aot` builds of five of them (hello, oob, recurse, stats, threads) for both architectures, so everything on this page runs without installing wasi-sdk, Rust or wamrc |
+| `prebuilt/` | The example `.wasm` modules, `libqnxinfo.so` for both architectures, and `.aot` builds of five of them (hello, oob, recurse, stats, threads) for both architectures, so everything on this page runs without installing wasi-sdk, Rust or wamrc |
 
 ### Where the QNX specific code is
 
@@ -405,6 +405,42 @@ WASI threads are on by default. Each WebAssembly thread is a QNX thread:
 threads=4 mutex_sum=400000 atomic_sum=400000 join_values=60
 ```
 
+### Native libraries and sockets
+
+`iwasm --native-lib` loads a QNX shared object that gives modules extra host
+functions. `examples/native-lib/qnxinfo.c` exports one, `qnx_uname()`, and
+`nativeapp.wasm` calls it. Without the library the import stays unlinked:
+
+```
+# ./iwasm nativeapp.wasm
+Exception: failed to call unlinked import function (env, qnx_uname)
+# ./iwasm --native-lib=./libqnxinfo.so nativeapp.wasm
+native library says: QNX 8.0.0 x86pc
+```
+
+Sockets go through WAMR's socket extension (`lib-socket`). A module may only
+use addresses granted with `--addr-pool`; without it `connect` is refused:
+
+```
+# ./iwasm echo_client.wasm
+connect: Permission denied
+# ./iwasm --addr-pool=127.0.0.1/32 echo_server.wasm > server.out &
+# ./iwasm --addr-pool=127.0.0.1/32 echo_client.wasm
+client: got back "hello over a QNX socket"
+# cat server.out
+server: listening on 127.0.0.1:5599
+server: received "hello over a QNX socket"
+server: echoed 23 bytes, done
+```
+
+The library is prebuilt in `prebuilt/<arch>/libqnxinfo.so`; to build it:
+`qcc -Vgcc_ntox86_64 -shared -fPIC -O2 -I <WAMR>/core/iwasm/include -o
+libqnxinfo.so examples/native-lib/qnxinfo.c`. The modules are built with
+wasi-sdk (`--target=wasm32-wasip1`), the socket ones together with
+`core/iwasm/libraries/lib-socket/src/wasi/wasi_socket_ext.c` and its `inc`
+directory. Both targets give the same results:
+`tests/results/native-lib-and-sockets-<arch>.txt`.
+
 ### wasmrm
 
 The session in [What it looks like](#what-it-looks-like) can be typed in as
@@ -485,9 +521,9 @@ not, each explained with symptom, cause and fix in
 ## Limitations
 
 - Both targets are QEMU machines. Nothing here was run on a physical board.
-- WASI sockets and `--native-lib` are compiled as upstream ships them but I
-  have not tested them on QNX. WAMR's older pthread library (not the WASI
-  threads one) is off.
+- WAMR's older pthread library (not the WASI threads one) is off. WASI
+  sockets were run over the loopback interface only (see
+  [Native libraries and sockets](#native-libraries-and-sockets)).
 - The LLVM JIT and Fast JIT are off. AOT covers the native code path.
 - `wasmrm` serves one device per process on a single request thread and
   implements `read` and `write` only. While a guest is spinning, other
