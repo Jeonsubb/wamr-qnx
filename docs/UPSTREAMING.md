@@ -21,13 +21,15 @@ that is welcome):
 | --- | --- | --- |
 | File type in WASI `fd_readdir` | `dircntl(D_FLAG_STAT)` so `readdir()` returns the type, `fstatat()` only as a fallback | `fstatat()` for every entry |
 | `linkat`/`symlinkat` with a trailing slash | QNX's `ENOTDIR` is translated to the `ENOENT` the WASI tests expect | not handled |
-| Stack boundary | includes the guard size from `__tls()` | stack address and size only |
 | Toolchain file and a QNX section in the build documentation | included | in the author's own repository |
 | Run on a target | x86_64 and aarch64le, WASI test suite 66 of 69 on each | x86_64; aarch64le compiled only |
 
 #5200 has things this port lacks: its `MAP_BELOW` path checks the returned
-address and falls back, and it fixes `%p` in the built-in libc. Both are
-better than what is here.
+address and falls back, and it fixes `%p` in the built-in libc (QNX prints
+`%p` without the `0x` prefix). Both are better than what is here. The two
+ports compute the stack boundary slightly differently (this one adds the
+guard size); I checked with a probe that #5200's boundary is correct, so
+that is not a defect in it.
 
 The sections below describe the state of this port's patch as it stands.
 
