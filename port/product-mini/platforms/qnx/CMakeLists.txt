@@ -97,13 +97,8 @@ if (NOT DEFINED WAMR_BUILD_LIB_PTHREAD)
 endif ()
 
 if (NOT DEFINED WAMR_BUILD_LIB_WASI_THREADS)
-  # Disable wasi threads library by default
-  set (WAMR_BUILD_LIB_WASI_THREADS 0)
-endif()
-
-if (NOT DEFINED WAMR_BUILD_MINI_LOADER)
-  # Disable wasm mini loader by default
-  set (WAMR_BUILD_MINI_LOADER 0)
+  # WASI threads: each WebAssembly thread is a QNX thread (pthread_create)
+  set (WAMR_BUILD_LIB_WASI_THREADS 1)
 endif ()
 
 if (NOT DEFINED WAMR_BUILD_SIMD)

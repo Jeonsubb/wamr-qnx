@@ -10,6 +10,8 @@
  *   echo reset > /dev/wasm/stats
  *   echo crash > /dev/wasm/stats -> deliberate wild pointer write, to show
  *                                   that the trap stays inside the sandbox
+ *   echo spin > /dev/wasm/stats  -> deliberate endless loop, to show that
+ *                                   the host's deadline ends the call
  */
 #include <errno.h>
 #include <stdio.h>
@@ -47,6 +49,13 @@ rm_write(int64_t offset, int32_t len)
         sum = 0;
         return len;
     }
+    if (!strncmp(text, "spin", 4)) {
+        volatile unsigned forever = 1; /* never returns: the host's deadline
+                                          has to end this call */
+        while (forever)
+            ;
+        return len;
+    }
     if (!strncmp(text, "crash", 5)) {
         volatile uint32_t *wild = (volatile uint32_t *)0x7ffffff0u;
         *wild = 0xdeadbeef; /* outside linear memory: the runtime traps */
@@ -75,5 +84,9 @@ rm_read(int64_t offset, int32_t max)
         else
             report_len = snprintf(report, sizeof(report), "count=0\n");
     }
+    /* snprintf returns the length it wanted, which a huge value can push
+       past the buffer */
+    if (report_len > (int)sizeof(report) - 1)
+        report_len = (int)sizeof(report) - 1;
     return rm_reply(offset, max, report, report_len);
 }

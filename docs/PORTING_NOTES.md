@@ -2,14 +2,16 @@
 
 WAMR already has a POSIX platform layer shared by Linux, macOS, the BSDs and
 others. QNX is POSIX too, so the first build was mostly a matter of adding a
-platform directory and a toolchain file. The interesting part came after it
+platform directory and a toolchain file. Most of the work came after it
 compiled. This is the list of things that needed work, in the order I hit
 them, with the symptom, the cause and the fix. It is written so that the next
 person porting a Linux-first C project to QNX 8.0 can skim it for their own
 symptom.
 
-Everything here was observed on QNX SDP 8.0 (`qcc` 12.2.0) and a QNX 8.0
-x86_64 image made by `mkqnximage`, running in QEMU. The small C programs in
+Everything here was observed on QNX SDP 8.0 (`qcc` 12.2.0) and QNX 8.0
+images made by `mkqnximage`, running in QEMU: x86_64 first, aarch64le once
+the x86_64 port passed its tests. Unless a section says otherwise, the
+behaviour was the same on both. The small C programs in
 `tests/probes/` are the ones I used to check each behaviour outside the
 runtime.
 
@@ -95,7 +97,8 @@ size_t guard = tls->__guardsize;
 address. On the main thread of the test image the fault lands just below
 `__stackaddr`, so `[__stackaddr, __stackaddr + __stacksize)` is usable stack
 and the kernel's guard page sits under it. The port still adds `__guardsize`
-on top, which gives up one page for margin.
+on top, which gives up one page for margin. I ran the probe on the main
+thread only; the stack overflow tests of the runtime also run there.
 
 ## 4. No `MAP_32BIT`, and mappings land above 4 GB
 
@@ -111,11 +114,29 @@ does not define that flag, and without a hint anonymous mappings on the
 test image are placed far above 4 GB (`tests/probes/mmapprobe.c` prints
 addresses like `0x16eb5a7000`).
 
-The same probe shows that a hint address below 2 GB is honoured when the range
-is free. WAMR already has a "try hints from 1 MB upwards" loop for RISC-V 64,
-which has the same problem, so the patch enables that loop for QNX x86_64.
-The loop is enabled for x86_64 only; I had no aarch64 target to run AOT code
-on.
+My first fix was to try hint addresses from 1 MB upwards, a loop WAMR
+already has for RISC-V 64. It worked, because QNX honours a low hint when
+the range is free, but it is a guess per megabyte. QNX has a flag for
+exactly this, `MAP_BELOW`: the address argument becomes an upper limit.
+
+```c
+map_flags |= MAP_BELOW;
+hint = (void *)(uintptr_t)(2ULL * BH_GB);
+addr = mmap(hint, size, prot, map_flags, -1, 0);
+```
+
+`tests/probes/belowprobe.c` shows the result on the test image: every
+request comes back below the limit, starting at the bottom of the address
+space. On QNX x86_64 the patch now uses `MAP_BELOW` when the runtime asks
+for `MMAP_MAP_32BIT` without an address of its own.
+
+If a Linux flag is missing, it is worth reading `<sys/mman.h>` on QNX before
+writing a workaround; the QNX extensions are listed there with one line
+each. I found this one late.
+
+On aarch64le the patch changes nothing. The flag is only translated for
+x86_64, as upstream does with `MAP_32BIT`, and every AOT test ran on the
+aarch64le target without it.
 
 ## 5. `mprotect()` with length zero fails
 
@@ -175,7 +196,39 @@ same thing on `/data` (qnx6) and `/dev/shmem` of the test image. Nothing in
 the runtime can change what the filesystem stores, so these three are listed
 as known differences instead of being patched around.
 
-## 9. Things that bit the test setup, not the port
+## 9. WASI threads needed nothing
+
+After the items above I expected threads to be the next list. They were
+not: with `-DWAMR_BUILD_LIB_WASI_THREADS=1` the runtime's thread manager,
+which is plain `pthread` code, built and ran as it is. Each WebAssembly
+thread becomes a QNX thread. `examples/threads/threads.c` runs four of them
+against a mutex and an atomic counter, with the interpreter and as AOT code,
+on both architectures. The port's CMake file now turns the feature on by
+default.
+
+The AOT file in that test was compiled with `wamrc --enable-multi-thread`.
+
+## 10. The aarch64le target
+
+The x86_64 image came straight out of `mkqnximage`. For aarch64le the SDP
+install I had lacked two files. The build stopped because
+`startup-qemu-virt` was not there, and once that was fixed it warned
+
+```
+Host file 'sbin/devb-virtio' missing
+```
+
+Both come from separate packages in QNX Software Center:
+`com.qnx.qnx800.target.qemuvirt` and
+`com.qnx.qnx800.target.driver.virtio.devb`. With both installed,
+`mkqnximage --type=qemu --arch=aarch64le --build` produces an image that
+boots on QEMU's `virt` machine (`scripts/run-qemu.sh aarch64le` has the
+command line).
+
+The port itself needed no aarch64 specific change. The first run on that
+target passed the same tests as x86_64 and failed the same three.
+
+## 11. Things that bit the test setup, not the port
 
 - wamrc is a cross compiler here. Without `--target`/`--cpu` it targets the
   CPU of the build machine, which may have instructions the target lacks.
@@ -183,6 +236,17 @@ as known differences instead of being patched around.
 - My first test script used a `( sleep 60; kill ... ) &` watchdog per test.
   In the target's shell the `sleep` child outlived the subshell and the script
   ended up waiting for it. The runner now polls once a second instead.
+- The target's shell is a Korn shell with aliases predefined: `stop` and `r`
+  are taken. A script that defines a function with one of those names fails
+  with ``syntax error: `(' unexpected``.
+- A failed `echo text > /dev/...` prints nothing in that shell; only the
+  exit status tells. To see which errno a resource manager returned, write
+  through `cat`: `echo text | cat > /dev/...` prints
+  `cat: xwrite: Connection timed out`.
+- The same shell holds back `SIGTERM` while it waits for a child. A guard
+  like `(sleep 15; kill -9 $pid) &` is not removed by a plain `kill $!`: the
+  subshell finishes its `sleep` first and then runs the rest. `kill -9 $!`
+  removes it.
 - A test that is supposed to overflow the stack needs a recursion the
   optimizer cannot turn into a loop. Mine was turned into one by wamrc and
   looked like a hang in the runtime. `examples/traps/recurse.c` calls itself
@@ -190,8 +254,10 @@ as known differences instead of being patched around.
 
 ## Size of the port
 
-- `port/`: three platform files (about 200 lines) plus the iwasm CMake file
-  and the toolchain file.
+- `port/`: three platform files (about 200 lines) plus the iwasm CMake file,
+  its `main.c` and the toolchain file.
 - `patches/`: one patch against three files of WAMR's shared POSIX layer.
   Every change is inside `#if defined(__QNX__)` or a feature test, so other
   platforms compile the same code as before.
+- The patch applies unchanged to WAMR `main` (checked at commit `e14f7458`);
+  see [UPSTREAMING.md](UPSTREAMING.md).

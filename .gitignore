@@ -1,0 +1,6 @@
+build/
+resmgr/guest-rust/target/
+resmgr/guest-rust/Cargo.lock
+wasi-testsuite/
+aot-tests/
+*.swp

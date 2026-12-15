@@ -31,6 +31,12 @@ set (WAMR_BUILD_LIBC_BUILTIN 1)
 set (WAMR_BUILD_LIBC_WASI 1)
 set (WAMR_BUILD_SIMD 1)
 set (WAMR_BUILD_REF_TYPES 1)
+# The watchdog stops a running guest through the thread manager's
+# terminate flag, which the interpreter polls at loops and calls. AOT code
+# only contains those checks when the module has a shared memory (see
+# docs/RESMGR.md), hence the shared memory feature.
+set (WAMR_BUILD_THREAD_MGR 1)
+set (WAMR_BUILD_SHARED_MEMORY 1)
 
 include (${WAMR_ROOT_DIR}/build-scripts/runtime_lib.cmake)
 add_library (vmlib STATIC ${WAMR_RUNTIME_LIB_SOURCE})

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
  *
  * Second version of the stats device, used to show a live update
- * (cp stats_v2.wasm over the running module, then kill -HUP wasmrm):
+ * (cp stats_v2.wasm over the running module, then slay -s SIGHUP wasmrm):
  * it also reports the standard deviation and the last value.
  */
 #include <errno.h>
@@ -67,5 +67,9 @@ rm_read(int64_t offset, int32_t max)
         else
             report_len = snprintf(report, sizeof(report), "v2 count=0\n");
     }
+    /* snprintf returns the length it wanted, which a huge value can push
+       past the buffer */
+    if (report_len > (int)sizeof(report) - 1)
+        report_len = (int)sizeof(report) - 1;
     return rm_reply(offset, max, report, report_len);
 }

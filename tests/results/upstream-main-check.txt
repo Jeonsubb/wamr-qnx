@@ -1,0 +1,25 @@
+# scripts used for this check (run 2026-12-15) and its output
+
+#!/bin/bash
+# Does the port apply to and build with WAMR main?
+REPO=/path/to/wamr-qnx
+source /opt/qnx800/qnxsdp-env.sh >/dev/null
+set -x
+rm -rf /root/wamr-main && git clone --depth 1 https://github.com/bytecodealliance/wasm-micro-runtime.git /root/wamr-main || exit 1
+cd /root/wamr-main && git log -1 --format='MAIN_COMMIT %H %cd' --date=short
+cp -Rp $REPO/port/. /root/wamr-main/
+git apply --check $REPO/patches/0001-posix-platform-QNX-8.0-support.patch && echo PATCH_APPLIES_CLEANLY
+git apply $REPO/patches/0001-posix-platform-QNX-8.0-support.patch || git apply --3way $REPO/patches/0001-posix-platform-QNX-8.0-support.patch
+T=/root/wamr-main/product-mini/platforms/qnx/qnx.toolchain.cmake
+for arch in x86_64 aarch64le; do
+  cmake -S /root/wamr-main/product-mini/platforms/qnx -B /root/wamr-main/build-$arch -DCMAKE_TOOLCHAIN_FILE=$T -DQNX_ARCH=$arch > /root/wamr-main/cfg-$arch.log 2>&1
+  cmake --build /root/wamr-main/build-$arch -j6 > /root/wamr-main/build-$arch.log 2>&1 && echo BUILD_OK_$arch || { echo BUILD_FAIL_$arch; grep -E "error" /root/wamr-main/build-$arch.log | head -10; }
+done
+echo UPSTREAM_CHECK_DONE
+
+# ---- output
+MAIN_COMMIT e14f74585e841401c626c217217e88eb8ab27094 2026-12-09
+PATCH_APPLIES_CLEANLY
+BUILD_OK_x86_64
+BUILD_OK_aarch64le
+UPSTREAM_CHECK_DONE

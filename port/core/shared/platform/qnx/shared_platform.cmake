@@ -5,7 +5,8 @@ set (PLATFORM_SHARED_DIR ${CMAKE_CURRENT_LIST_DIR})
 
 add_definitions(-DBH_PLATFORM_QNX)
 
-# QNX hides BSD/POSIX extensions (pthread_getattr_np, preadv, ...) unless asked.
+# QNX extensions (dircntl, the dirent_extra macros, ...) are only declared
+# when this is defined.
 add_definitions(-D_QNX_SOURCE)
 
 include_directories(${PLATFORM_SHARED_DIR})

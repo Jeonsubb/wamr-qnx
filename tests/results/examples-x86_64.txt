@@ -1,0 +1,28 @@
+# uname -a
+QNX qnx-wamr 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+# ./iwasm --dir=. hello.wasm
+Hello from WebAssembly on QNX! argc=1 time=1797346276
+read back: written by wasm
+# ./iwasm --dir=. hello.aot
+Hello from WebAssembly on QNX! argc=1 time=1797346276
+read back: written by wasm
+# cd sandbox && ../iwasm --dir=. ../escape.wasm; cd ..
+open /etc/passwd        -> No such file or directory
+open ../../etc/passwd   -> Capabilities insufficient
+open note.txt           -> ok
+# ./iwasm oob.wasm
+before
+Exception: out of bounds memory access
+# ./iwasm oob.aot
+before
+Exception: out of bounds memory access
+# ./iwasm recurse.wasm
+recursing
+Exception: wasm operand stack overflow
+# ./iwasm recurse.aot
+recursing
+Exception: native stack overflow
+# ./iwasm threads.wasm
+threads=4 mutex_sum=400000 atomic_sum=400000 join_values=60
+# ./iwasm threads.aot
+threads=4 mutex_sum=400000 atomic_sum=400000 join_values=60

@@ -1,0 +1,513 @@
+{
+ "label": "QNX 8.0 aarch64le, AOT",
+ "total": 72,
+ "passed": 66,
+ "failed": 3,
+ "skipped": 3,
+ "tests": [
+  {
+   "suite": "c",
+   "name": "clock_getres-monotonic",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "c",
+   "name": "clock_getres-realtime",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "c",
+   "name": "clock_gettime-monotonic",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "c",
+   "name": "clock_gettime-realtime",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "c",
+   "name": "fdopendir-with-access",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "c",
+   "name": "fopen-with-access",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "c",
+   "name": "fopen-with-no-access",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "c",
+   "name": "lseek",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "c",
+   "name": "pread-with-access",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "c",
+   "name": "pwrite-with-access",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "c",
+   "name": "pwrite-with-append",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "c",
+   "name": "sock_shutdown-invalid_fd",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "c",
+   "name": "sock_shutdown-not_sock",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "c",
+   "name": "stat-dev-ino",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "big_random_buf",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "clock_time_get",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "close_preopen",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "dangling_fd",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "dangling_symlink",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "dir_fd_op_failures",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "directory_seek",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "fd_advise",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "fd_fdstat_set_rights",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "fd_filestat_set",
+   "status": "fail",
+   "why": "exit code 1, expected 0",
+   "stderr": "\nthread 'main' (1) panicked at tests/rust/wasm32-wasip1/src/bin/fd_filestat_set.rs:45:5:\nassertion `left == right` failed: mtim should change\n  left: 1797346593000000000\n right: 1797346593999999900\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+  },
+  {
+   "suite": "rust",
+   "name": "fd_flags_set",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "fd_readdir",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "file_allocate",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "file_pread_pwrite",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "file_seek_tell",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "file_truncation",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "file_unbuffered_write",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "fstflags_validate",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "interesting_paths",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "isatty",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "nofollow_errors",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "overwrite_preopen",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "path_exists",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "path_filestat",
+   "status": "fail",
+   "why": "exit code 1, expected 0",
+   "stderr": "\nthread 'main' (1) panicked at tests/rust/wasm32-wasip1/src/bin/path_filestat.rs:61:5:\nassertion `left == right` failed: mtim should change\n  left: 1797346594000000000\n right: 1797346594999999900\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+  },
+  {
+   "suite": "rust",
+   "name": "path_link",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "path_open_create_existing",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "path_open_dirfd_not_dir",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "path_open_missing",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "path_open_nonblock",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "path_open_preopen",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "path_open_read_write",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "path_rename",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "path_rename_dir_trailing_slashes",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "path_symlink_trailing_slashes",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "poll_oneoff_stdio",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "readlink",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "remove_directory_trailing_slashes",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "remove_nonempty_directory",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "renumber",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "sched_yield",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "stdio",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "symlink_create",
+   "status": "skip",
+   "why": "skipped upstream for WAMR",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "symlink_filestat",
+   "status": "fail",
+   "why": "exit code 1, expected 0",
+   "stderr": "\nthread 'main' (1) panicked at tests/rust/wasm32-wasip1/src/bin/symlink_filestat.rs:47:5:\nassertion `left == right` failed: symlink mtim should change\n  left: 1797346596000000000\n right: 1797346596999999800\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+  },
+  {
+   "suite": "rust",
+   "name": "symlink_loop",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "truncation_rights",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "rust",
+   "name": "unlink_file_trailing_slashes",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "assemblyscript",
+   "name": "args_get-multiple-arguments",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "assemblyscript",
+   "name": "args_sizes_get-multiple-arguments",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "assemblyscript",
+   "name": "args_sizes_get-no-arguments",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "assemblyscript",
+   "name": "environ_get-multiple-variables",
+   "status": "skip",
+   "why": "skipped upstream for WAMR",
+   "stderr": ""
+  },
+  {
+   "suite": "assemblyscript",
+   "name": "environ_sizes_get-multiple-variables",
+   "status": "skip",
+   "why": "skipped upstream for WAMR",
+   "stderr": ""
+  },
+  {
+   "suite": "assemblyscript",
+   "name": "environ_sizes_get-no-variables",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "assemblyscript",
+   "name": "fd_write-to-invalid-fd",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "assemblyscript",
+   "name": "fd_write-to-stdout",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "assemblyscript",
+   "name": "proc_exit-failure",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "assemblyscript",
+   "name": "proc_exit-success",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "assemblyscript",
+   "name": "random_get-non-zero-length",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  },
+  {
+   "suite": "assemblyscript",
+   "name": "random_get-zero-length",
+   "status": "pass",
+   "why": "",
+   "stderr": ""
+  }
+ ]
+}

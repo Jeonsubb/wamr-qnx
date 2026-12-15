@@ -4,47 +4,113 @@
 
 A QNX resource manager is a user process, which already keeps a faulty driver
 from taking the kernel down. It is still a native process: it has the
-privileges it was started with, a wild pointer ends it, and clients lose their
-file descriptors when it is restarted.
+privileges it was started with, a wild pointer ends it, an endless loop hangs
+its clients, and clients lose their file descriptors when it is restarted.
 
 `wasmrm` splits a resource manager in two:
 
-- The host (`resmgr/wasmrm.c`, about 450 lines of C) registers the path,
+- The host (`resmgr/wasmrm.c`, about 900 lines of C) registers the path,
   receives messages with the standard `dispatch`/`resmgr`/`iofunc` layers and
   replies to clients. It contains no device specific code.
 - The guest is a WebAssembly module that turns bytes into bytes. It runs
-  inside WAMR and can reach nothing except its own memory and whatever WASI
-  directories the host was told to pass in with `--dir` (none by default).
+  inside WAMR. What it can reach is its own memory, the WASI directories the
+  host was told to pass in with `--dir` (none by default), and the host's
+  stdout and stderr, where its `printf` output lands as a debug log. Its
+  stdin is `/dev/null`.
 
 What that buys:
 
 - A fault in the guest is a trap, not a crash. The host answers the client
-  with `EIO`, discards the instance and starts a new one. The pathname stays
-  registered and open file descriptors keep working.
+  with `EIO`, discards the instance and starts a new one.
+- A guest call has a deadline. A guest that does not return is stopped and
+  the client gets `ETIMEDOUT`.
+- In both cases the pathname stays registered and open file descriptors keep
+  working.
 - The guest can be replaced at run time (`SIGHUP`) without clients reopening
   the device.
-- The same `.wasm` file runs on x86_64 and aarch64le targets, and can be
-  developed and unit tested on a desktop with any WebAssembly runtime.
-- The guest can be written in any language that compiles to WebAssembly.
+- The same `.wasm` file runs on x86_64 and aarch64le targets; the test
+  script uses the same `stats.wasm` on both.
+- The guest does not have to be written in C. `resmgr/guest-rust` is a Rust
+  example.
+
+A use I have in mind: a supplier ships the signal conditioning for a sensor
+as a `.wasm` file. The integrator runs it behind `/dev/...` without giving it
+any access to the rest of the system, and can update it without rebuilding
+the native image.
+
+## Compared with a native resource manager
+
+QNX already has answers for a misbehaving driver: it is a separate process,
+its abilities can be cut down with a security policy, and a supervisor can
+restart it. `wasmrm` does not replace that. It changes what a failure looks
+like from the client's side, and it is meant for small pieces of logic, not
+for drivers that touch hardware.
+
+| | Native resource manager | Guest under `wasmrm` |
+| --- | --- | --- |
+| Wild pointer write | Process dies with `SIGSEGV`, or memory is silently corrupted | Trap. Client gets `EIO`, instance is replaced |
+| Endless loop | Clients stay blocked until something kills the process | Client gets `ETIMEDOUT` after the deadline |
+| After the failure | Path disappears until a supervisor restarts the process; clients must reopen | Path and open descriptors stay valid; guest state is reset |
+| What the code can reach | Whatever the process may, as limited by its abilities and security policy | Its own memory and what the host passes in |
+| Updating the logic | Replace the binary and restart the process | Replace the file and send `SIGHUP` |
+| Hardware access, interrupts, `devctl`, `mmap` | Yes | No |
+| Speed | Native | Interpreted, or native code with bounds checks when compiled ahead of time |
 
 ## Usage
 
 ```
-wasmrm [-v] [--dir=DIR]... /dev/wasm/NAME MODULE
+wasmrm [-v] [-t MS] [-p PRIO] [--dir=DIR]... /dev/wasm/NAME MODULE
 ```
 
-`MODULE` is a `.wasm` file or an `.aot` file produced by wamrc. `-v` prints
-call and trap counters on exit. `SIGHUP` reloads `MODULE` from disk; if the
-new file fails to load or start, the running module is kept. `SIGTERM` or
-`SIGINT` detach the path and exit.
+| Option | Meaning |
+| --- | --- |
+| `MODULE` | A `.wasm` file, or an `.aot` file produced by wamrc |
+| `-t MS` | Deadline for one guest call in milliseconds. Default 1000. `0` turns the deadline off |
+| `-p PRIO` | Priority of the watchdog thread. Default 64. It has to be above the priority of every client, see below |
+| `--dir=DIR` | A directory the guest may open through WASI. May be given up to 8 times. Default: none |
+| `-v` | Print the counters on exit |
+
+`SIGHUP` reloads `MODULE` from disk; if the new file fails to load or start,
+the running module is kept. `SIGTERM` or `SIGINT` detach the paths and exit.
+The signal handler sends a pulse to the dispatch channel, so a signal is
+acted on at once even when no client is talking to the device.
 
 Like any resource manager it needs the privilege to attach to the pathname
-space; the examples run it as root.
+space (the `PROCMGR_AID_PATHSPACE` ability), and the default watchdog
+priority is above the range an unprivileged process may use. The examples run
+it as root. It does not drop privileges after start-up; a production version
+should.
+
+### The `.info` node
+
+Next to `/dev/wasm/NAME` the host registers `/dev/wasm/NAME.info`, a
+read-only text file served by the host alone:
+
+```
+# cat /dev/wasm/stats.info
+module     dev.wasm (bytecode, 136348 bytes)
+state      running
+buffer     4096 bytes
+deadline   200 ms
+calls      13
+traps      1
+timeouts   1
+instances  4
+loads      2
+last_fault rm_write: no return within 200 ms
+```
+
+The text is one snapshot, taken when a read starts at offset 0 and shared by
+all readers. `state` is `failed` when the guest could not be restarted after
+a fault;
+requests then fail with `EIO` until a `SIGHUP` loads a working module.
+`instances` counts every instantiation, so it is `loads + traps + timeouts`
+while restarts succeed.
 
 ## Guest ABI
 
-The guest exports four functions. `resmgr/guest/wasm_resmgr.h` provides the
-first two and declares the others.
+The guest exports four functions. For C, `resmgr/guest/wasm_resmgr.h`
+provides the first two and declares the others.
 
 | Export | Meaning |
 | --- | --- |
@@ -55,6 +121,11 @@ first two and declares the others.
 
 Either `rm_read` or `rm_write` may be missing; the corresponding call then
 fails with `ENOTSUP`.
+
+Errno values. A C guest returns `-EINVAL` from its own `<errno.h>`. That is
+wasi-libc, where `EINVAL` is 28, and 28 is `ENOSPC` on QNX. The host
+translates the WASI numbers a device can sensibly return (`guest_errno()` in
+`wasmrm.c`) and turns anything else into `EIO`.
 
 Data path:
 
@@ -67,10 +138,11 @@ Data path:
 
 The host validates the buffer address after every instantiation and looks the
 native pointer up again for every call, because growing the linear memory may
-move it. A guest that returns a count larger than what was asked for is
-treated as faulty and the client gets `EIO`.
+move it. An `rm_read` that returns more than was asked for is treated as
+faulty and the client gets `EIO`; an `rm_write` that claims to have consumed
+more than it was given is cut back to what it was given.
 
-A minimal guest:
+The smallest guest is `resmgr/guest/hello_dev.c`:
 
 ```c
 #include "wasm_resmgr.h"
@@ -92,32 +164,138 @@ Built as a WASI reactor (a module without `main` whose exports are called by
 the host):
 
 ```sh
-$WASI_SDK_PATH/bin/clang --target=wasm32-wasip1 -O2 -mexec-model=reactor \
-    -o hello_dev.wasm hello_dev.c
+$WASI_SDK_PATH/bin/clang --target=wasm32-wasip1-threads -pthread -O2 \
+    -mexec-model=reactor -Wl,--max-memory=4194304 \
+    -o hello_dev.wasm resmgr/guest/hello_dev.c
 ```
+
+The `-threads` target and `-pthread` are there for the deadline, not for
+threads; the next section explains why. [CODELAB.md](CODELAB.md) walks
+through writing, running, breaking and updating a guest.
 
 ## What happens on a trap
 
 1. `wasm_runtime_call_wasm_a` returns false. The exception text (for example
-   `out of bounds memory access`) is logged.
+   `out of bounds memory access`) is logged and kept as `last_fault`.
 2. The exec env and the instance are destroyed. The loaded module is kept.
 3. A new instance is created from the same module, so the guest starts from
    its initial state.
 4. The client that triggered the trap gets `EIO`. Other clients notice
    nothing except that the guest's state was reset.
 
-If the new instance cannot be created, requests fail with `EIO` until a
-`SIGHUP` loads a working module. The host itself keeps running in every case.
+## The deadline
+
+### Mechanism
+
+- At start-up the host creates a private channel, a watchdog thread that
+  waits on it with `MsgReceivePulse`, and one timer
+  (`timer_create(CLOCK_MONOTONIC)`) whose event is a pulse to that channel.
+- Before each guest call the request thread arms the timer as a one-shot for
+  an absolute time; after the call it disarms it. Both happen under a mutex
+  shared with the watchdog.
+- When the pulse arrives, the watchdog checks under the mutex that a call is
+  in progress and that its time is up, then calls `wasm_runtime_terminate()`
+  on the instance. A pulse left over from a call that returned just as its
+  timer fired fails the time check and is ignored.
+- The runtime sets a flag that running WebAssembly code polls at every loop
+  back-edge and function call. The guest call returns with an exception, the
+  host replies `ETIMEDOUT` and replaces the instance, exactly as after a
+  trap.
+- The calls the host makes while starting an instance (`rm_buf`,
+  `rm_buf_size`) are under the same deadline.
+
+### Priorities
+
+A resource manager thread runs at the priority of the client whose message it
+is handling. A guest that spins on behalf of a priority 40 client spins at
+priority 40, and on a single core a watchdog at the server's own priority
+would never get the CPU. So:
+
+- the watchdog thread is created with an explicit `SCHED_FIFO` priority (`-p`,
+  default 64);
+- its channel has `_NTO_CHF_FIXED_PRIORITY`, so receiving the pulse does not
+  change that priority;
+- the timer's pulse carries the same priority.
+
+`tests/test_wasmrm.sh` has a case for this: the server is bound to one CPU
+with `on -C 0`, the client runs at priority 40, and the write still comes
+back with `ETIMEDOUT`. `pidin` shows the two threads:
+
+```
+# pidin -p wasmrm
+     pid tid name                         prio STATE          Blocked
+107380759   1 ./wasmrm                      10r RECEIVE        2
+107380759   2 ./wasmrm                      64f RECEIVE        1
+```
+
+A client above the watchdog's priority defeats the deadline on a single
+core. Choose `-p` accordingly.
+
+### What can be stopped
+
+| Guest | Stopped by the deadline |
+| --- | --- |
+| Bytecode (`.wasm`), interpreter | yes |
+| AOT, module has a shared memory, compiled with `wamrc --enable-multi-thread` | yes |
+| AOT, any other way | no |
+| Any guest blocked inside a host call (for example a long `sleep()`, which is a WASI `poll_oneoff`) | no |
+
+The AOT row is a property of WAMR 2.4.6: wamrc only emits the flag checks
+when the module's memory is shared (`check_suspend_flags()` in
+`core/iwasm/compilation/aot_emit_control.c`). Building the guest for
+`wasm32-wasip1-threads` with `-pthread` gives it a shared memory; the guest
+does not have to start a thread. `scripts/build-wasm.sh` builds the examples
+that way, and the test script runs its trap and deadline cases against both
+`stats.wasm` and `stats.aot`.
+
+When the guest is still running one more deadline after the stop request,
+`wasmrm` logs the reason and exits with status 3. That closes its channel,
+so the blocked clients return with an error instead of staying reply-blocked,
+and whatever supervises the process can start it again. I tried this with an
+AOT guest compiled without `--enable-multi-thread`: the blocked `write`
+failed with `ESRCH` and the paths were gone.
+
+### Limits of the deadline
+
+- It is a limit on elapsed time for one guest call, measured with
+  `CLOCK_MONOTONIC`. It says nothing about worst case execution time, and a
+  healthy guest that is kept off the CPU by higher priority threads for the
+  whole deadline is stopped as well.
+- A spinning guest holds one CPU at the client's priority until the deadline.
+- A client can wait longer than one deadline: requests are served one at a
+  time, so clients queued behind a spinning call wait for it first, and a
+  guest that ignores the stop request runs for a second deadline before the
+  process exits.
+- The module's start function and `_initialize`, which run inside
+  `wasm_runtime_instantiate`, are not covered.
+
+### Alternatives I considered
+
+- A signal to the request thread: there is no async-signal-safe way to unwind
+  an interpreter that is in the middle of a guest call.
+- Running each call on a worker thread and abandoning it on timeout: leaks a
+  spinning thread per timeout.
+- WAMR's instruction budget (`wasm_runtime_set_instruction_count_limit`):
+  deterministic, which is attractive, but it counts instructions, not time,
+  and is interpreter only. It would make a good second limit next to the
+  timer.
+- Revoking the guest's memory with `mprotect` from the watchdog so that the
+  next access faults: stops AOT code without checks, but a host function that
+  is touching guest memory at that moment would fault too.
 
 ## Limits of this version
 
-- One path per process, one thread. Requests are served one at a time, which
-  also means the guest needs no locking.
-- `read` and `write` only. `devctl`, `select`/notify and `mmap` are not
+- One device per process, one request thread. Requests are served one at a
+  time, which also means the guest needs no locking. While one guest call
+  runs, other clients wait.
+- `read` and `write` only. `pread`/`pwrite` (messages with an offset
+  attached) get `ENOSYS`. `devctl`, `select`/notify and `mmap` are not
   forwarded to the guest.
-- The guest keeps its state in memory; a trap or a reload resets it. A guest
-  that needs to keep state across restarts can be given a directory with
-  `--dir` and use ordinary file I/O.
-- A guest that loops forever blocks the device. The interpreter can be
-  interrupted from another thread (`wasm_runtime_terminate`); a watchdog built
-  on that, driven by a QNX timer pulse, is the next thing I would add.
+- Because there is one request thread, an unblock request from a client that
+  was hit by a signal is only seen after the current guest call ends.
+- Not hardened: it logs to stderr instead of slogger2, runs as root without
+  dropping abilities after `resmgr_attach`, and creates the device with mode
+  0666.
+- The guest keeps its state in memory; a trap, a timeout or a reload resets
+  it. A guest that needs to keep state across restarts can be given a
+  directory with `--dir` and use ordinary file I/O.

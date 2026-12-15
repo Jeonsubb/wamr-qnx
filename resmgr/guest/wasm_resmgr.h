@@ -13,8 +13,14 @@
  *       rm_io holds len bytes written by the client. Return how many were
  *       consumed, or a negative errno.
  *
- * Build as a WASI reactor (no main):
- *   clang --target=wasm32-wasip1 -O2 -mexec-model=reactor -o dev.wasm dev.c
+ * A negative errno is the guest libc's own value (-EINVAL from <errno.h>);
+ * wasmrm translates it to the QNX number before it replies to the client.
+ *
+ * Build as a WASI reactor (no main). The -threads target and -pthread give
+ * the module a shared memory, which is what lets wasmrm's deadline stop the
+ * module when it has been compiled ahead of time (docs/RESMGR.md):
+ *   clang --target=wasm32-wasip1-threads -pthread -O2 -mexec-model=reactor \
+ *         -Wl,--max-memory=4194304 -o dev.wasm dev.c
  */
 #ifndef WASM_RESMGR_H
 #define WASM_RESMGR_H

@@ -1,0 +1,55 @@
+QNX qnx-wamr-a64 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
+ok 1 - bytecode: /dev/wasm/t_stats is a character device
+ok 2 - bytecode: /dev/wasm/t_stats.info exists
+ok 3 - bytecode: empty device reads count=0
+ok 4 - bytecode: write of numbers succeeds
+ok 5 - bytecode: read reports the statistics
+ok 6 - bytecode: bad input is refused by the guest
+ok 7 - bytecode: the guest's -EINVAL reaches the client as EINVAL
+ok 8 - bytecode: a refused write is not a trap
+ok 9 - bytecode: wild pointer write gives the client EIO
+ok 10 - bytecode: trap is counted
+ok 11 - bytecode: instance was replaced after the trap
+ok 12 - bytecode: device still serves, with fresh state
+ok 13 - bytecode: endless loop gives the client ETIMEDOUT
+ok 14 - bytecode: timeout is counted
+ok 15 - bytecode: instance was replaced after the timeout
+ok 16 - bytecode: the info node names the last fault
+ok 17 - bytecode: device still serves after the timeout
+ok 18 - bytecode: traps and timeouts are counted separately
+ok 19 - bytecode: a held-open descriptor works after a restart
+ok 20 - bytecode: the info node is read-only
+ok 21 - bytecode: both pathnames are gone after SIGTERM
+ok 22 - aot: /dev/wasm/t_stats is a character device
+ok 23 - aot: /dev/wasm/t_stats.info exists
+ok 24 - aot: empty device reads count=0
+ok 25 - aot: write of numbers succeeds
+ok 26 - aot: read reports the statistics
+ok 27 - aot: bad input is refused by the guest
+ok 28 - aot: the guest's -EINVAL reaches the client as EINVAL
+ok 29 - aot: a refused write is not a trap
+ok 30 - aot: wild pointer write gives the client EIO
+ok 31 - aot: trap is counted
+ok 32 - aot: instance was replaced after the trap
+ok 33 - aot: device still serves, with fresh state
+ok 34 - aot: endless loop gives the client ETIMEDOUT
+ok 35 - aot: timeout is counted
+ok 36 - aot: instance was replaced after the timeout
+ok 37 - aot: the info node names the last fault
+ok 38 - aot: device still serves after the timeout
+ok 39 - aot: traps and timeouts are counted separately
+ok 40 - aot: a held-open descriptor works after a restart
+ok 41 - aot: the info node is read-only
+ok 42 - aot: both pathnames are gone after SIGTERM
+ok 43 - reload: SIGHUP swaps in the new module
+ok 44 - reload: load is counted
+ok 45 - reload: a broken module file is rejected
+ok 46 - reload: the old module keeps serving
+ok 47 - reload: failed load is not counted
+ok 48 - priority: deadline holds on one CPU with the client at priority 40
+ok 49 - priority: device serves afterwards
+ok 50 - priority: server found by its logged pid and stopped
+ok 51 - rust: CRC-32 of the standard check string
+ok 52 - rust: reset
+1..52
+# pass 52, fail 0

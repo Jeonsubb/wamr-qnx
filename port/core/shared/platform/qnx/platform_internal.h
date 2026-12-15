@@ -47,7 +47,8 @@ extern "C" {
 #define BH_PLATFORM_QNX
 #endif
 
-/* dlopen() is in libc on QNX, so "iwasm --native-lib=" works */
+/* dlopen() is in libc on QNX, so "iwasm --native-lib=" is compiled in
+   (not tested on a target yet) */
 #define BH_HAS_DLFCN 1
 
 /* Stack size of applet threads's native part.  */

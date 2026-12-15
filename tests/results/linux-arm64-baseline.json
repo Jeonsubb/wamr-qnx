@@ -1,5 +1,5 @@
 {
- "label": "Linux arm64 baseline (same source tree), fast interpreter",
+ "label": "Linux arm64, interpreter (patched tree)",
  "total": 72,
  "passed": 69,
  "failed": 0,
