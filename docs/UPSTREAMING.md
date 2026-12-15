@@ -3,6 +3,34 @@
 The port is not in WAMR yet. This is what has been done to make it ready and
 what is left.
 
+## Someone else's pull request is already open
+
+While preparing a pull request on 2026-12-16 I found
+[#5200 "Add QNX 8.0 platform support"](https://github.com/bytecodealliance/wasm-micro-runtime/pull/5200),
+opened by another contributor and waiting for review. It adds the same two
+directories and handles the same main differences (`__tls()` stack bounds,
+`MAP_BELOW`, zero length `mprotect`, no `d_type`, no `preadv`/`pwritev`). I
+wrote this port without knowing about it.
+
+I did not open a second pull request for the same files. From reading #5200,
+these are the parts of this port it does not have, and they are what I plan
+to offer once the platform is in `main` (or to its author before that, if
+that is welcome):
+
+| Topic | This port | #5200 |
+| --- | --- | --- |
+| File type in WASI `fd_readdir` | `dircntl(D_FLAG_STAT)` so `readdir()` returns the type, `fstatat()` only as a fallback | `fstatat()` for every entry |
+| `linkat`/`symlinkat` with a trailing slash | QNX's `ENOTDIR` is translated to the `ENOENT` the WASI tests expect | not handled |
+| Stack boundary | includes the guard size from `__tls()` | stack address and size only |
+| Toolchain file and a QNX section in the build documentation | included | in the author's own repository |
+| Run on a target | x86_64 and aarch64le, WASI test suite 66 of 69 on each | x86_64; aarch64le compiled only |
+
+#5200 has things this port lacks: its `MAP_BELOW` path checks the returned
+address and falls back, and it fixes `%p` in the built-in libc. Both are
+better than what is here.
+
+The sections below describe the state of this port's patch as it stands.
+
 ## Checked
 
 - The port was developed against the release tag `WAMR-2.4.6`.

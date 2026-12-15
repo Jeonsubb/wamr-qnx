@@ -57,8 +57,9 @@ In a second terminal:
 ```sh
 cd ~/wamr-qnx
 ssh -p 2222 root@localhost mkdir -p /data/demo        # password: root
-scp -O -P 2222 build/x86_64/iwasm build/x86_64/wasmrm prebuilt/*.wasm \
-    prebuilt/x86_64/*.aot tests/*.sh root@localhost:/data/demo/
+scp -O -P 2222 build/x86_64/iwasm build/x86_64/wasmrm build/x86_64/nativerm \
+    build/x86_64/devmon prebuilt/*.wasm prebuilt/x86_64/*.aot tests/*.sh \
+    root@localhost:/data/demo/
 ssh -p 2222 root@localhost
 ```
 
