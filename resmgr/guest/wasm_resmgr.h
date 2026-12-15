@@ -32,7 +32,10 @@
 #define RM_BUF_SIZE 4096
 #endif
 
+/* resmgr/native/nativerm.c defines this itself to build a guest natively */
+#ifndef RM_EXPORT
 #define RM_EXPORT(name) __attribute__((export_name(#name))) name
+#endif
 
 static uint8_t rm_io[RM_BUF_SIZE];
 
